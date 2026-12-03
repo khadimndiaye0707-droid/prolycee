@@ -5,7 +5,8 @@ import { QuestionView } from "./QuizParts";
 import { QuestionEditor, ImportPanel, LibraryLogin } from "./QuizEditor";
 import { useLibrary, useSecret } from "./hooks";
 import { bootAccess, leave } from "./access";
-import { emptyQuestion, answerSpec, isCorrectSolo, validateQuestion } from "./quizLogic";
+import { emptyQuestion, answerSpec, isCorrectSolo, validateQuestion, normalizeQuestion } from "./quizLogic";
+import qcmPremierePlans from "./data/qcm-premiere-lecture-plans.json";
 
 // ── XP SYSTEM ────────────────────────────────────────────────
 const LEVELS = [
@@ -85,6 +86,12 @@ const SAMPLE_QUIZ = {
     {q:"Quel logiciel BIM est utilisé pour la maquette numérique ?",answers:["Revit","Excel","Photoshop","Chrome"],correct:0,time:15},
     {q:"Que signifie PMR ?",answers:["Personne à Mobilité Réduite","Plan de Mise en Route","Protection Murale Renforcée","Passage Multi-Résidentiel"],correct:0,time:20},
   ]
+};
+
+// QCM « Lecture de plans » (1ère TBAA) : 20 questions sur 2 plans (Catenoy, Clos des Oliviers), fournis avec le dossier public/plans
+const QUIZ_PREMIERE_PLANS = {
+  id:"builtin-premiere-lecture-plans", title:qcmPremierePlans.titre, filiere:"premiere", theme:"Lecture de plans",
+  questions:qcmPremierePlans.questions.map(r=>normalizeQuestion(r).question),
 };
 
 // ── THÈME ────────────────────────────────────────────────────
@@ -611,7 +618,7 @@ function Notes(){
 // ── KAHOOT ────────────────────────────────────────────────────
 function Kahoot({onAddXP}){
   const [mode,setMode]=useState("menu");
-  const [quizzes,setQuizzes]=useState([SAMPLE_QUIZ]);
+  const [quizzes,setQuizzes]=useState([SAMPLE_QUIZ,QUIZ_PREMIERE_PLANS]);
   const [playing,setPlaying]=useState(null);
   const [qIdx,setQIdx]=useState(0);
   const [chosen,setChosen]=useState(null);
