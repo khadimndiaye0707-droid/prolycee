@@ -331,7 +331,7 @@ function Sidebar({active,setActive,user,open,onClose,onLogout}){
 // ── XP PAGE ───────────────────────────────────────────────────
 function XPPage({user,onAddXP}){
   const xp=user.xp||0;
-  const {current,next,progress}=getLevelInfo(xp);
+  const {current}=getLevelInfo(xp);
   const sorted=[...STUDENTS].sort((a,b)=>b.xp-a.xp);
   return <div>
     <PageHeader icon="⭐" title="Mon XP" subtitle="Niveaux, gains et classement"/>
@@ -387,7 +387,6 @@ function XPPage({user,onAddXP}){
     <Card>
       <SectionTitle>🏆 Classement XP</SectionTitle>
       {sorted.map((st,i)=>{
-        const {current:lvl}=getLevelInfo(st.xp);
         return <div key={st.name} className="rank-row">
           <div className="rank-pos">{i===0?"🥇":i===1?"🥈":i===2?"🥉":i+1}</div>
           <Avatar name={st.name}/>
@@ -403,9 +402,9 @@ function XPPage({user,onAddXP}){
 
 // ── DASHBOARD ─────────────────────────────────────────────────
 function Dashboard({user,onAddXP}){
+  const [open,setOpen]=useState(null);
   if(user.role==="eleve"){
     const seqs=SEQUENCES[user.classe?.split("_")[0]]||SEQUENCES.seconde;
-    const [open,setOpen]=useState(null);
     const xp=user.xp||0;
     const {current}=getLevelInfo(xp);
     const CLASSE_LABELS={
@@ -486,7 +485,6 @@ function Dashboard({user,onAddXP}){
       <Card>
         <SectionTitle>⭐ Top XP élèves</SectionTitle>
         {sorted.map((st,i)=>{
-          const {current:lvl}=getLevelInfo(st.xp);
           return <div key={st.name} className="rank-row">
             <div className="rank-pos">{i===0?"🥇":i===1?"🥈":"🥉"}</div>
             <Avatar name={st.name} sm/>
@@ -688,7 +686,7 @@ function Kahoot({onAddXP}){
       const raw=data.content.map(c=>c.text||"").join("");
       const parsed=JSON.parse(raw.replace(/```json|```/g,"").trim());
       setGenerated(parsed.questions||[]);
-    }catch(e){
+    }catch{
       const fallback=TOW_QS[iaFiliere]||TOW_QS.terminale;
       setGenerated(fallback.slice(0,fromCourse?6:iaNb).map(q=>({q:q.q,answers:[q.a,"Mauvaise réponse B","Mauvaise réponse C","Mauvaise réponse D"],correct:0,time:20})));
     }
@@ -1106,7 +1104,6 @@ function Championship(){
       <Card>
         <SectionTitle>📋 Classement XP complet</SectionTitle>
         {sorted.map((st,i)=>{
-          const {current}=getLevelInfo(st.xp);
           return <div key={st.name} className="rank-row">
             <div className="rank-pos">{i===0?"🥇":i===1?"🥈":i===2?"🥉":i+1}</div>
             <Avatar name={st.name}/>
