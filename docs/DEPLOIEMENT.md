@@ -4,12 +4,13 @@ Cette mise à jour **ne supprime ni ne modifie** les élèves, leurs codes, leur
 le script SQL ne fait que créer ce qui manque (colonnes, fonctions, vues, table `progressions`) et remplace des fonctions et règles d'accès.
 Vérifié en local : base au schéma de `main` remplie (élèves + codes + XP, quiz, partie + réponses), puis nouveau script appliqué → mêmes lignes, mêmes totaux (voir « Tests »).
 
-## 0. Avant de commencer (5 min)
-1. **Supabase → Project Settings → Database → Backups** : vérifier qu'une sauvegarde récente existe (ou exporter la liste de classe depuis « Élèves & codes »).
-2. Choisir un moment **sans classe en cours** : entre l'étape 1 et la fusion (étape 5), l'ancien site et la nouvelle base cohabitent quelques minutes.
+## 0. Préparer une mise à jour coordonnée
+1. Vérifier qu'une **sauvegarde complète de la base** est disponible et que sa restauration dans une base de test fonctionne. Elle doit inclure schéma, fonctions, droits, élèves, codes, XP, quiz et résultats. L'export de la liste de classe seul ne permet pas de restaurer le service. Conserver cette sauvegarde et les secrets hors du dépôt.
+2. Noter le déploiement Netlify et la version SQL correspondante. Préparer une base de secours compatible avec cette version et vérifier comment Netlify sera reconfiguré vers elle si nécessaire.
+3. Choisir un moment **sans classe ni partie en cours** et suspendre les nouveaux accès pendant la bascule. Mettre à jour la base et le site comme une seule opération ; rouvrir après les contrôles ci-dessous. Le schéma SQL s'exécute dans une transaction : une erreur avant COMMIT annule la migration.
 
 ## 1. Supabase — mettre la base à jour
-1. **SQL Editor → New query** : coller **tout** `supabase/live_schema.sql` → **Run**. Relançable sans risque. Aucune erreur attendue ; en cas d'erreur, ne rien faire d'autre et me l'envoyer.
+1. **SQL Editor → New query** : coller **tout** `supabase/live_schema.sql` → **Run**. Le script est relançable et transactionnel ; en cas d'erreur, ne pas déployer le nouveau site. Vérifier que la transaction est annulée avant de réessayer.
 2. **New query** : coller `supabase/seed/qcm-premiere-lecture-plans.sql` → **Run**. Ajoute le QCM « Lecture de plans - Catenoy et Le Clos des Oliviers » (20 questions, 1ère) à ta bibliothèque, **seulement s'il n'y existe pas déjà** (relançable, ne crée jamais de doublon).
 3. **Database → Extensions** : activer **pg_cron**, puis **relancer `live_schema.sql`** (il planifie `live_tick()` chaque seconde). Sans pg_cron, la progression automatique fonctionne seulement tant que l'écran prof reste ouvert.
 4. Contrôles rapides (New query, lecture seule) :
@@ -27,8 +28,32 @@ Le site est relié au dépôt GitHub : **fusionner la PR dans `main` déclenche 
 4. Vider le cache du navigateur (ou Ctrl+F5) sur les appareils de test.
 
 ## 3. Retour arrière
-- **Site** : Netlify → Deploys → l'ancien déploiement → **Publish deploy**.
-- **Base** : le script ne supprime aucune donnée ; l'ancien site fonctionne mal avec la nouvelle base (parties de classe, lien élève), donc revenir en arrière sur le site seulement en cas d'urgence et le temps de corriger.
+Un ancien site ne doit pas être remis en service contre la nouvelle base incompatible.
+
+1. Garder les accès suspendus et sauvegarder également l'état après migration pour conserver les éventuelles nouvelles tentatives.
+2. Restaurer la sauvegarde complète d'avant migration dans la base de secours, puis vérifier élèves, codes, XP, quiz et résultats.
+3. Rétablir ensemble l'ancien site **et sa base compatible**, ainsi que la configuration du portail. Publier le déploiement correspondant avec les bonnes variables Supabase.
+4. Tester connexion professeur, connexion élève et lecture d'un résultat de test avant de rouvrir. Une restauration au point de sauvegarde ne contient pas les écritures postérieures ; ne pas rouvrir en perdant ces écritures sans les avoir traitées.
+
+La restauration d'une sauvegarde complète dans une seconde base est couverte par `supabase/tests/run_local.py`. Ce test local ne remplace pas une répétition du retour arrière avec la configuration réelle de Supabase et Netlify.
+
+## XP et vérification des codes personnels
+
+- `add_xp` n'accepte plus de gains depuis le navigateur. Les XP existants restent conservés ; la migration n'attribue rien rétroactivement aux anciennes parties.
+- À la fin d'une nouvelle partie, la base calcule les gains sur les réponses corrigées. QCM : 100 XP par réponse juste, bonus de séries de 3/5 réponses justes (50/150 XP), et 300 XP si toutes les questions ont une réponse corrigée. Tir à la corde : 150 XP par réponse juste et 200 XP aux participants actifs de l'équipe gagnante (égalité : aucun bonus).
+- Un registre par partie et élève empêche les doubles attributions. Les invités ne cumulent pas d'XP. Les clics sur les ressources et les entraînements locaux ne créditent plus la progression persistante.
+- L'en-tête relit les XP enregistrés lors d'un changement d'écran ou d'un retour à l'onglet. Aucun incrément optimiste n'est appliqué depuis le navigateur.
+- `set_identity` et `join_game` partagent le même compteur d'échecs de code personnel. Un code inconnu dans `join_game` renvoie une liste vide, affichée comme une erreur dans l'interface : ce retour normal permet de conserver l'échec en base au lieu de l'annuler avec une exception.
+
+## Tests SQL reproductibles sans base de production
+
+Avec les binaires PostgreSQL et l'extension pgcrypto installés :
+
+```sh
+python supabase/tests/run_local.py --pg-bin /chemin/vers/postgresql/bin
+```
+
+Le lanceur crée une base locale jetable, exécute les cinq suites SQL, réapplique la migration sur les données de test puis vérifie la restauration d'une sauvegarde complète dans une seconde base. Il ne prend aucune URL de base existante.
 
 ## 4. Vérifications sur le vrai site (à faire ensemble)
 Tout ce qui suit **reste à vérifier en production** — les tests locaux (ci-dessous) n'ont pas touché Supabase ni Netlify. Utiliser des élèves et parties **de test**, sans écrire sur les comptes réels.
@@ -46,3 +71,4 @@ Tout ce qui suit **reste à vérifier en production** — les tests locaux (ci-d
 | 9 | Tir à la corde en **automatique** | Idem ; équipes avancent ensemble |
 | 10 | Recharger (élève, prof) après la partie | « Mes résultats » et « Tentatives » montrent la partie, sans double score |
 | 11 | Partie ouverte sans clic prof, pg_cron actif : fermer l'écran prof | La partie continue d'avancer |
+

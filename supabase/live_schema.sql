@@ -11,6 +11,7 @@
 --  Changer un code révoque tout de suite tous les accès obtenus avec l'ancien.
 -- ════════════════════════════════════════════════════════════════
 
+begin;
 create extension if not exists pgcrypto with schema extensions;
 
 -- ── 1. Configuration et codes ────────────────────────────────────
@@ -253,17 +254,13 @@ begin
   return jsonb_build_object('ok', true) || my_access();
 end $$;
 
--- Gain d'XP : uniquement pour un élève identifié par code personnel (progression sauvegardée).
+-- Ancienne RPC : aucun montant fourni par le navigateur n'est accepté.
 create or replace function add_xp(p_gain int) returns int
 language plpgsql security definer set search_path = public as $$
-declare v_id uuid; v_xp int;
 begin
-  if my_role() is distinct from 'eleve' then raise exception 'Accès refusé'; end if;
-  select roster_id into v_id from access_grants where user_id = auth.uid();
-  if v_id is null then return null; end if;
-  update roster set xp = least(xp + greatest(least(coalesce(p_gain, 0), 500), 0), 1000000) where id = v_id returning xp into v_xp;
-  return v_xp;
+  raise exception 'Les XP sont attribués uniquement par les activités validées côté serveur';
 end $$;
+revoke all on function add_xp(int) from public, anon, authenticated;
 
 create or replace function sign_out_access() returns void
 language sql security definer set search_path = public as $$ delete from access_grants where user_id = auth.uid() $$;
@@ -567,7 +564,10 @@ begin
   if not is_member() then raise exception 'Accès refusé'; end if;
   select game_id into v_game from live_players where id = p_player and owner = auth.uid();
   select * into g from live_games where id = v_game;
-  if not found or g.mode <> 'tug' or g.status <> 'question' then return null; end if;
+  if not found or g.mode <> 'tug' or g.status <> 'question' or g.auto or g.paused then return null; end if;
+  -- Le tir manuel avance par joueur : ni index négatif JSON, ni saut vers une future correction.
+  if p_q is null or p_q < 0 or p_q >= jsonb_array_length(g.questions)
+     or p_q <> (select count(*) from live_answers where player_id = p_player) then return null; end if;
   if exists (select 1 from live_answers where player_id = p_player and q_index = p_q) then return null; end if;
   select specs -> p_q into v_spec from live_secrets where game_id = g.id;
   if v_spec is null then return null; end if;
@@ -891,6 +891,23 @@ begin
   return jsonb_build_object('kind', 'notfound');           -- autre classe (ou partie finie d'une classe inconnue)
 end $$;
 
+-- Un seul compteur pour tous les chemins de vérification du code personnel.
+-- Retour normal sur code inconnu : une exception annulerait le compteur d'échec.
+create or replace function _personal_code(p_code text) returns roster
+language plpgsql security definer set search_path = public as $$
+declare r roster; v_who text := 'perso:' || _who();
+begin
+  if my_role() is distinct from 'eleve' then raise exception 'Accès refusé'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_who, 0));
+  if (select count(*) from access_attempts where who = v_who and at > now() - interval '10 minutes') >= 8 then
+    raise exception 'Trop d''essais, réessaie dans quelques minutes';
+  end if;
+  select * into r from roster where code = upper(trim(coalesce(p_code, '')));
+  if not found then insert into access_attempts (who) values (v_who); end if;
+  return r;
+end $$;
+revoke all on function _personal_code(text) from public, anon, authenticated;
+
 -- Rejoindre : la classe de la partie est vérifiée avec la liste de classe, jamais avec un choix libre.
 create or replace function join_game(p_pin text, p_code text, p_nom text)
 returns table (player_id uuid, game_id uuid, nom text, mode text)
@@ -902,8 +919,8 @@ begin
   if not found then raise exception 'Code de partie introuvable'; end if;
 
   if v_code is not null then
-    select * into r from roster where code = upper(v_code);
-    if not found then raise exception 'Code personnel inconnu'; end if;
+    r := _personal_code(v_code);
+    if r.id is null then return; end if;
   elsif my_roster_id() is not null then
     select * into r from roster where id = my_roster_id();          -- déjà identifié par son code personnel
   end if;
@@ -936,12 +953,8 @@ declare r roster; v_who text := 'perso:' || _who(); v_code text := upper(trim(co
 begin
   if my_role() is distinct from 'eleve' then raise exception 'Accès refusé'; end if;
   if v_code <> '' then
-    if (select count(*) from access_attempts where who = v_who and at > now() - interval '10 minutes') >= 8 then
-      raise exception 'Trop d''essais, réessaie dans quelques minutes';
-    end if;
-    select * into r from roster where code = v_code;
-    if not found then
-      insert into access_attempts (who) values (v_who);
+    r := _personal_code(v_code);
+    if r.id is null then
       return jsonb_build_object('ok', false, 'error', 'Code personnel inconnu');
     end if;
     update access_grants set roster_id = r.id, guest_nom = null, guest_classe = null where user_id = auth.uid();
@@ -1078,3 +1091,75 @@ do $$ declare pol record; begin
   end if;
 end $$;
 revoke all on live_secrets from anon, authenticated;
+
+
+-- ── XP vérifiés : une attribution par élève et partie, après correction serveur ──
+-- Pas de recalcul des anciennes parties pendant la migration : les XP existants restent inchangés.
+create table if not exists live_xp_awards (
+  game_id uuid not null references live_games(id) on delete cascade,
+  roster_id uuid not null references roster(id) on delete cascade,
+  amount int not null check (amount >= 0),
+  created_at timestamptz not null default now(),
+  primary key (game_id, roster_id)
+);
+alter table live_xp_awards enable row level security;
+revoke all on live_xp_awards from public, anon, authenticated;
+
+create or replace function _award_finished_game() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p record; a record; v_gain int; v_streak int; v_previous int;
+        v_answered int; v_balance numeric; v_inserted int;
+begin
+  -- Les droits d'écriture sur live_games sont déjà réservés aux RPC professeur.
+  -- Verrou + registre unique protègent aussi un second passage en état finished.
+  if new.status <> 'finished' or old.status = 'finished' then return new; end if;
+  if new.mode = 'tug' then
+    select coalesce(sum(case when team = 'A' then n_correct::numeric / nullif(n_players, 0)
+                             when team = 'B' then -n_correct::numeric / nullif(n_players, 0)
+                             else 0 end), 0) into v_balance
+    from (select lp.team, count(distinct lp.id) as n_players,
+                 count(la.id) filter (where la.correct) as n_correct
+          from live_players lp left join live_answers la on la.player_id = lp.id and la.game_id = new.id
+            and la.q_index >= 0 and la.q_index < new.total
+          where lp.game_id = new.id group by lp.team) teams;
+  end if;
+  for p in select id, roster_id, team from live_players
+           where game_id = new.id and roster_id is not null order by roster_id loop
+    v_gain := 0; v_streak := 0; v_previous := -1; v_answered := 0;
+    for a in select q_index, correct from live_answers
+             where game_id = new.id and player_id = p.id and correct is not null
+               and q_index >= 0 and q_index < new.total order by q_index loop
+      v_answered := v_answered + 1;
+      if a.correct then
+        v_gain := v_gain + case when new.mode = 'tug' then 150 else 100 end;
+        v_streak := case when a.q_index = v_previous + 1 then v_streak + 1 else 1 end;
+        if new.mode <> 'tug' then
+          if v_streak = 3 then v_gain := v_gain + 50; end if;
+          if v_streak = 5 then v_gain := v_gain + 150; end if;
+        end if;
+      else v_streak := 0;
+      end if;
+      v_previous := a.q_index;
+    end loop;
+    -- Bonus de fin QCM : toutes les questions de la partie ont une réponse corrigée.
+    if new.mode <> 'tug' and new.total > 0 and v_answered = new.total then v_gain := v_gain + 300; end if;
+    if new.mode = 'tug' and v_answered > 0
+       and ((p.team = 'A' and v_balance > 0) or (p.team = 'B' and v_balance < 0)) then
+      v_gain := v_gain + 200;
+    end if;
+    insert into live_xp_awards(game_id, roster_id, amount) values (new.id, p.roster_id, v_gain)
+      on conflict do nothing;
+    get diagnostics v_inserted = row_count;
+    if v_inserted = 1 then
+      update roster set xp = least(xp + v_gain, 1000000) where id = p.roster_id;
+    end if;
+  end loop;
+  return new;
+end $$;
+revoke all on function _award_finished_game() from public, anon, authenticated;
+drop trigger if exists award_finished_game on live_games;
+create trigger award_finished_game after update of status on live_games
+  for each row when (new.status = 'finished' and old.status is distinct from new.status)
+  execute function _award_finished_game();
+
+commit;

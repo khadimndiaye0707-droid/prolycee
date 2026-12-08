@@ -523,6 +523,10 @@ export function LiveJoin() {
     if (e) {
       const r = /introuvable/i.test(e.message || "") ? await lookupSession(pin.trim()) : null;   // message précis si la partie est finie
       setError(r?.kind === "finished" ? SESSION_MSG.finished : r?.kind === "notfound" ? SESSION_MSG.notfound : errText(e));
+    } else if (!(Array.isArray(data) ? data[0] : data)?.player_id) {
+      // Une tentative de code invalide doit être enregistrée côté serveur :
+      // la RPC renvoie une liste vide, sans annuler cette écriture par une exception.
+      setError("Code personnel inconnu");
     } else {
       const m = { ...(Array.isArray(data) ? data[0] : data), pin: pin.trim() };
       sessionStorage.setItem("prolycee_live_me", JSON.stringify(m));
@@ -956,3 +960,4 @@ export function LiveChampionship({ isProf = true }) {
     )}
   </div>;
 }
+

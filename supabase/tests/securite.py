@@ -1,5 +1,8 @@
 import subprocess, json, sys
-PSQL=["psql","-q","-At","-h","/tmp/pgtest","-p","54329","-U","postgres","-d","t"]
+import os
+PSQL=[os.environ.get("PROLYCEE_PSQL", "psql"), "-q", "-At",
+      "-h", os.environ.get("PROLYCEE_PGHOST", "/tmp/pgtest"),
+      "-p", os.environ.get("PROLYCEE_PGPORT", "54329"), "-U", "postgres", "-d", "t"]
 def run(sql, role=None, uid=None, ip=None):
     pre=""
     if role: pre+=f"set role {role};"
@@ -86,12 +89,12 @@ check("élève: upload refusé", run("insert into storage.objects(bucket_id,name
 check("élève lit le stockage", run("select count(*) from storage.objects",'authenticated',B), lambda g: g.strip().isdigit() and int(g)>=1)
 check("code perso inconnu refusé", run("select set_identity('ZZZZ','','')",'authenticated',B), "Code personnel inconnu")
 check("identité par code perso", run(f"select set_identity('{CODE.lower()}','','')",'authenticated',B), '"nom": "Awa"')
-check("add_xp +100", run("select add_xp(100)",'authenticated',B), "100")
-check("add_xp plafonné à 500/appel", run("select add_xp(99999)",'authenticated',B), "600")
-check("add_xp négatif ignoré", run("select add_xp(-50)",'authenticated',B), "600")
-check("progression retrouvée (autre appareil, même code perso)", run(f"select redeem_code('{ELEVE}','eleve')",'authenticated',C,"3.3.3.3")+run(f"select set_identity('{CODE}','','')",'authenticated',C), '"xp": 600')
+check("add_xp +100 refusé", run("select add_xp(100)",'authenticated',B), "permission denied")
+check("add_xp montant arbitraire refusé", run("select add_xp(99999)",'authenticated',B), "permission denied")
+check("add_xp négatif refusé", run("select add_xp(-50)",'authenticated',B), "permission denied")
+check("progression retrouvée (autre appareil, même code perso)", run(f"select redeem_code('{ELEVE}','eleve')",'authenticated',C,"3.3.3.3")+run(f"select set_identity('{CODE}','','')",'authenticated',C), '"xp": 0')
 check("invité sans code perso: prénom+classe", run("select set_identity('','Fatou','seconde')",'authenticated',B), lambda g:'"roster": false' in g and "Fatou" in g)
-check("invité: pas de XP sauvegardé", run("select add_xp(100)",'authenticated',B), lambda g: g=="")
+check("invité: add_xp interdit aussi", run("select add_xp(100)",'authenticated',B), "permission denied")
 run(f"select set_identity('{CODE}','','')",'authenticated',B)
 
 print("== 5. Quiz live : propriétaire du joueur")
@@ -167,3 +170,4 @@ print("== 11. Code prof d'exemple remis")
 adm("update app_config set value='MON-CODE-PROF' where key='prof_secret';")
 check("prof déconnecté si code = exemple", run("select my_access()",'authenticated',P), lambda g: g=="")
 print("\nÉCHECS:",fails); sys.exit(1 if fails else 0)
+

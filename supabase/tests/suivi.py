@@ -1,6 +1,9 @@
 # Suivi par tentative, résultats personnels et archivage des quiz (SQL réel, Postgres local).
 import subprocess
-PSQL=["psql","-q","-At","-h","/tmp/pgtest","-p","54329","-U","postgres","-d","t"]
+import os
+PSQL=[os.environ.get("PROLYCEE_PSQL", "psql"), "-q", "-At",
+      "-h", os.environ.get("PROLYCEE_PGHOST", "/tmp/pgtest"),
+      "-p", os.environ.get("PROLYCEE_PGPORT", "54329"), "-U", "postgres", "-d", "t"]
 def run(sql, role=None, uid=None):
     pre=""
     if role: pre+=f"set role {role};"
@@ -66,3 +69,4 @@ check("un élève ne peut pas archiver", run(f"select host_quiz_archive('{PROF}'
 check("un élève ne lit pas les quiz", run("select count(*) from quizzes",'authenticated',A), lambda t:"0"==t or "ERROR" in t or "permission" in t.lower())
 print("\nECHECS:",fails)
 raise SystemExit(1 if fails else 0)
+

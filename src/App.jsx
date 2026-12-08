@@ -407,12 +407,12 @@ function ProgressionEditor({initial,saving,error,onSave,onCancel}){
 }
 
 // ── DASHBOARD ─────────────────────────────────────────────────
-function Dashboard({user,onAddXP}){
-  return user.role==="eleve"?<StudentDashboard user={user} onAddXP={onAddXP}/>:<ProfDashboard user={user}/>;
+function Dashboard({user}){
+  return user.role==="eleve"?<StudentDashboard user={user}/>:<ProfDashboard user={user}/>;
 }
 
 // Espace élève : sa classe, ses points, ses activités — rien d'autre
-function StudentDashboard({user,onAddXP}){
+function StudentDashboard({user}){
   const seqs=useMyProgression();
   const xp=user.xp||0;
   const {current}=getLevelInfo(xp);
@@ -441,7 +441,7 @@ function StudentDashboard({user,onAddXP}){
     {!m&&<div className="banner" data-tone="neutral" role="status">Ta classe est déterminée par ton code personnel (donné par ton prof). Sans code personnel, tu accèdes seulement aux activités ouvertes à tous.</div>}
     {m&&<Card>
       <SectionTitle>📚 Ma progression</SectionTitle>
-      <SequenceList seqs={seqs} color={m.color} onView={()=>onAddXP(XP_GAINS.resource_view,"Ressource consultée")}/>
+      <SequenceList seqs={seqs} color={m.color}/>
     </Card>}
   </div>;
 }
@@ -1253,22 +1253,39 @@ function AppShell({access}){
   // Changement de page : on repart du haut
   useEffect(()=>{window.scrollTo(0,0);},[active]);
 
-  const addXP=async(gain,label)=>{
+  // Le navigateur ne propose plus de montant : seule la base attribue les XP.
+  const addXP=async()=>{
     if(!user||user.role==="prof") return;
+    const {data,error}=await supabase.rpc("my_access");
+    if(error||!data?.roster) return;
     const oldXP=user.xp||0;
-    const newXP=oldXP+gain;
+    const newXP=data.xp||0;
+    const gain=newXP-oldXP;
+    if(gain<=0) return;
     const oldLevel=getLevelInfo(oldXP).current.level;
     const newLevel=getLevelInfo(newXP).current.level;
     setUser(prev=>({...prev,xp:newXP}));
     const id=Date.now()+Math.random();
-    setToasts(prev=>[...prev,{id,gain,label}]);
+    setToasts(prev=>[...prev,{id,gain,label:"Activités validées"}]);
     if(newLevel>oldLevel){
       const lvlInfo=getLevelInfo(newXP).current;
       setTimeout(()=>setLevelUp(lvlInfo),600);
     }
-    // Sauvegarde côté serveur (élève identifié par son code personnel)
-    if(user.roster) await supabase.rpc("add_xp",{p_gain:gain});
   };
+
+  // Après une partie (onglet séparé) et lors d'un changement d'écran,
+  // relire les XP persistés ; aucun gain optimiste ou fourni par le client.
+  useEffect(()=>{
+    if(user?.role!=="eleve"||!user?.roster) return;
+    let off=false;
+    const refresh=async()=>{
+      const {data,error}=await supabase.rpc("my_access");
+      if(!off&&!error&&data?.roster) setUser(prev=>({...prev,xp:data.xp||0}));
+    };
+    refresh();
+    window.addEventListener("focus",refresh);
+    return()=>{off=true;window.removeEventListener("focus",refresh);};
+  },[active,user?.role,user?.roster]);
 
   const removeToast=(id)=>setToasts(prev=>prev.filter(t=>t.id!==id));
 
@@ -1339,3 +1356,4 @@ function AppShell({access}){
     </div>
   </div>;
 }
+
