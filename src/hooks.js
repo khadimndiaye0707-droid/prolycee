@@ -11,7 +11,7 @@ export function useSecret() {
   return [secret, save];
 }
 
-const fromRow = (r) => ({ id: r.id, saved: true, title: r.titre, filiere: r.classe || "terminale", theme: r.theme || "", questions: r.questions });
+const fromRow = (r) => ({ id: r.id, saved: true, title: r.titre, filiere: r.classe || "terminale", theme: r.theme || "", questions: r.questions, archived: !!r.archived_at });
 
 export function useLibrary() {
   const [secret, setSecret] = useState(() => localStorage.getItem(SECRET_KEY) || "");
@@ -48,6 +48,12 @@ export function useLibrary() {
     if (e) throw e;
     setItems((prev) => (prev || []).filter((x) => x.id !== id));
   };
-  return { secret, items, error, loading, connect: load, save, remove, ready: items !== null };
+  // Archiver = masquer sans supprimer ; réversible
+  const archive = async (id, archived) => {
+    const { error: e } = await supabase.rpc("host_quiz_archive", { p_secret: secret, p_id: id, p_archived: archived });
+    if (e) throw e;
+    setItems((prev) => (prev || []).map((x) => (x.id === id ? { ...x, archived } : x)));
+  };
+  return { secret, items, error, loading, connect: load, save, remove, archive, ready: items !== null };
 }
 
