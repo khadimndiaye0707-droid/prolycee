@@ -71,7 +71,7 @@ check("élève: code prof sur onglet élève refusé", run(f"select redeem_code(
 check("élève: code élève sur rôle prof refusé", run(f"select redeem_code('{ELEVE}','prof')",'authenticated',B,"2.2.2.2"), '"ok": false')
 check("élève redeem ok (majuscules ignorées)", run(f"select redeem_code(' classe-2026 ','eleve')",'authenticated',B,"2.2.2.2"), '"ok": true')
 check("my_access élève non identifié", run("select my_access()",'authenticated',B), '"identified": false')
-check("élève voit les parties", run("select count(*) from live_games",'authenticated',B), "1")
+check("élève ne voit aucune partie qu'il n'a pas rejointe", run("select count(*) from live_games",'authenticated',B), "0")
 check("élève: fonctions prof refusées MÊME avec le bon code prof", run(f"select * from host_roster_list('{PROF}')",'authenticated',B), "Accès refusé")
 check("élève: host_quiz_list refusé", run(f"select * from host_quiz_list('{PROF}')",'authenticated',B), "Accès refusé")
 check("élève: lire le code élève via prof refusé", run(f"select host_get_student_code('{PROF}')",'authenticated',B), "Accès refusé")
