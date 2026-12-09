@@ -1,6 +1,9 @@
 # Cloisonnement par classe : deux élèves de classes différentes, un élève sans code, le prof (SQL réel, Postgres local).
 import subprocess, json
-PSQL=["psql","-q","-At","-h","/tmp/pgtest","-p","54329","-U","postgres","-d","t"]
+import os
+PSQL=[os.environ.get("PROLYCEE_PSQL", "psql"), "-q", "-At",
+      "-h", os.environ.get("PROLYCEE_PGHOST", "/tmp/pgtest"),
+      "-p", os.environ.get("PROLYCEE_PGPORT", "54329"), "-U", "postgres", "-d", "t"]
 def run(sql, role=None, uid=None):
     pre=""
     if role: pre+=f"set role {role};"

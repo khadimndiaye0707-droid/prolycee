@@ -1,6 +1,9 @@
 # Test de la progression automatique (SQL réel sur Postgres local, voir securite.py pour la mise en place).
 import subprocess, json
-PSQL=["psql","-q","-At","-h","/tmp/pgtest","-p","54329","-U","postgres","-d","t"]
+import os
+PSQL=[os.environ.get("PROLYCEE_PSQL", "psql"), "-q", "-At",
+      "-h", os.environ.get("PROLYCEE_PGHOST", "/tmp/pgtest"),
+      "-p", os.environ.get("PROLYCEE_PGPORT", "54329"), "-U", "postgres", "-d", "t"]
 def run(sql, role=None, uid=None):
     pre=""
     if role: pre+=f"set role {role};"

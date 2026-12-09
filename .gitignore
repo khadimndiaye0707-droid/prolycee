@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 public/web-ifc.wasm
+__pycache__/
+.env
+.env.*
