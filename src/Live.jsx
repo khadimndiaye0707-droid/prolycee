@@ -803,6 +803,7 @@ function AccessPanel({ secret, onProfCodeChanged }) {
 // ════════════════════════════════════════════════════════════════
 export function Roster() {
   const [secret, saveSecret] = useSecret();
+  const [showSecret, setShowSecret] = useState(false);
   const [classe, setClasse] = useState("terminale");
   const [rows, setRows] = useState(null);
   const [names, setNames] = useState("");
@@ -854,7 +855,8 @@ export function Roster() {
       <div className="form-row">
         <label className="label" htmlFor="r-secret">Code prof</label>
         <div className="btn-row">
-          <input id="r-secret" type="password" className="field" style={{ maxWidth: 280 }} value={secret} onChange={(e) => saveSecret(e.target.value)} />
+          <input id="r-secret" type={showSecret ? "text" : "password"} className="field" style={{ maxWidth: 280 }} value={secret} onChange={(e) => saveSecret(e.target.value)} />
+          <button type="button" className="btn btn-secondary" aria-controls="r-secret" aria-pressed={showSecret} disabled={!secret} onClick={() => setShowSecret((shown) => !shown)}>{showSecret ? "Masquer mon code" : "Afficher mon code"}</button>
           <button type="button" className="btn btn-primary" onClick={load}>Afficher la liste</button>
         </div>
       </div>
