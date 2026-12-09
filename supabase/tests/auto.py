@@ -112,4 +112,3 @@ check("élève ne peut pas mettre en pause", run(f"select host_pause('{PROF}','{
 check("live_tick non appelable depuis le site", run("select live_tick()",'authenticated',B), "permission denied")
 check("_tick_game non appelable depuis le site", run(f"select _tick_game('{gs}')",'authenticated',B), "permission denied")
 print("\nÉCHECS:",fails)
-

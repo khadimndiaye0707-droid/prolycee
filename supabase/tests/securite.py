@@ -170,4 +170,3 @@ print("== 11. Code prof d'exemple remis")
 adm("update app_config set value='MON-CODE-PROF' where key='prof_secret';")
 check("prof déconnecté si code = exemple", run("select my_access()",'authenticated',P), lambda g: g=="")
 print("\nÉCHECS:",fails); sys.exit(1 if fails else 0)
-

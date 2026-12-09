@@ -211,6 +211,11 @@ export function LiveHost({ quiz, onExit, initialMode }) {
   const finish = async () => {
     setBusy(true);
     try {
+      // Corriger la dernière question avant de créditer les XP de fin.
+      // En automatique, host_finish relit lui-même la correction actuelle côté serveur.
+      if (status === "question" && !isAuto && game?.mode !== "tug" && q) {
+        await rpc("host_reveal", { p_secret: secret, p_game: gid, p_answer: answerSpec(q), p_time: q.time || 30 });
+      }
       await rpc("host_finish", { p_secret: secret, p_game: gid });
       setGame((g) => ({ ...g, status: "finished" }));
       await refresh();
@@ -960,4 +965,3 @@ export function LiveChampionship({ isProf = true }) {
     )}
   </div>;
 }
-

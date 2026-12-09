@@ -69,4 +69,3 @@ check("un élève ne peut pas archiver", run(f"select host_quiz_archive('{PROF}'
 check("un élève ne lit pas les quiz", run("select count(*) from quizzes",'authenticated',A), lambda t:"0"==t or "ERROR" in t or "permission" in t.lower())
 print("\nECHECS:",fails)
 raise SystemExit(1 if fails else 0)
-

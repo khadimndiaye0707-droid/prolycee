@@ -1,11 +1,11 @@
-# Mise à jour de la base existante et déploiement (version du 8 décembre 2026)
+# Mise à jour de la base existante et déploiement (version du 9 décembre 2026)
 
 Cette mise à jour **ne supprime ni ne modifie** les élèves, leurs codes, leur XP, les parties et résultats, les quiz ni les codes d'accès :
 le script SQL ne fait que créer ce qui manque (colonnes, fonctions, vues, table `progressions`) et remplace des fonctions et règles d'accès.
 Vérifié en local : base au schéma de `main` remplie (élèves + codes + XP, quiz, partie + réponses), puis nouveau script appliqué → mêmes lignes, mêmes totaux (voir « Tests »).
 
 ## 0. Préparer une mise à jour coordonnée
-1. Vérifier qu'une **sauvegarde complète de la base** est disponible et que sa restauration dans une base de test fonctionne. Elle doit inclure schéma, fonctions, droits, élèves, codes, XP, quiz et résultats. L'export de la liste de classe seul ne permet pas de restaurer le service. Conserver cette sauvegarde et les secrets hors du dépôt.
+1. Vérifier dans le projet Supabase les sauvegardes et possibilités de restauration effectivement disponibles avec l'offre utilisée. Préparer une **sauvegarde complète de la base** et vérifier sa restauration dans une base de test : schéma, fonctions, droits, élèves, codes, XP, quiz et résultats. L'export de la liste de classe seul ne permet pas de restaurer le service. Conserver cette sauvegarde et les secrets hors du dépôt. Prévoir séparément les fichiers de Storage : un test de restauration SQL ne vérifie pas leur disponibilité.
 2. Noter le déploiement Netlify et la version SQL correspondante. Préparer une base de secours compatible avec cette version et vérifier comment Netlify sera reconfiguré vers elle si nécessaire.
 3. Choisir un moment **sans classe ni partie en cours** et suspendre les nouveaux accès pendant la bascule. Mettre à jour la base et le site comme une seule opération ; rouvrir après les contrôles ci-dessous. Le schéma SQL s'exécute dans une transaction : une erreur avant COMMIT annule la migration.
 
@@ -21,7 +21,14 @@ Vérifié en local : base au schéma de `main` remplie (élèves + codes + XP, q
 5. **`supabase/audit-donnees.sql`** (lecture seule) : sections 1 à 4 = tes élèves et parties ; section 5 = quiz de même titre (contenu identique ou non, parties jouées). **Ne rien supprimer sans me dire lesquels.**
 
 ## 2. Netlify — déployer la bonne version
-Le site est relié au dépôt GitHub : **fusionner la PR dans `main` déclenche la publication** (aucun réglage ne change ; `GATE_SECRET` est déjà défini).
+Le site est relié au dépôt GitHub : **fusionner la PR dans `main` déclenche la publication**. Pour le projet actuel, les valeurs publiques historiques restent les valeurs par défaut ; le portail conserve `GATE_SECRET`. Pour une autre base (test ou secours), renseigner ensemble les variables suivantes avant de construire et déployer :
+
+| Application Vite (valeurs intégrées au build) | Portail Netlify (valeurs à l'exécution) |
+|---|---|
+| `VITE_SUPABASE_URL` | `SUPABASE_URL` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `SUPABASE_PUBLISHABLE_KEY` |
+
+Les deux paires doivent désigner le **même projet Supabase**. Une paire partielle est refusée pour éviter de mélanger la clé d'un projet et l'URL d'un autre. Les clés de ces quatre variables sont publiques ; ne jamais y mettre une clé `service_role`. `GATE_SECRET` est un secret du portail et doit correspondre à `gate_key` dans la base ciblée : jamais de préfixe `VITE_` pour ce secret. Modifier les variables Vite nécessite une nouvelle construction du site ; republier un ancien artefact ne change pas l'URL qu'il contient déjà.
 1. **Netlify → Deploys** : à l'ouverture de la PR, Netlify peut construire un *Deploy Preview* — il utilise la **même base Supabase** que la production (à ouvrir seulement après l'étape 1).
 2. Fusionner la PR (**Merge pull request**) → **Deploys** : attendre « Published » sur le dernier commit de `main`.
 3. Vérifier que c'est la bonne version : ouvrir le site en **navigation privée**, onglet Élève : le menu doit afficher *Accueil, Mes activités, Rejoindre une partie, Mes résultats, Classement de ma classe*. L'ancien site affichait *Ma classe / Championnat / Mon XP*.
@@ -32,8 +39,10 @@ Un ancien site ne doit pas être remis en service contre la nouvelle base incomp
 
 1. Garder les accès suspendus et sauvegarder également l'état après migration pour conserver les éventuelles nouvelles tentatives.
 2. Restaurer la sauvegarde complète d'avant migration dans la base de secours, puis vérifier élèves, codes, XP, quiz et résultats.
-3. Rétablir ensemble l'ancien site **et sa base compatible**, ainsi que la configuration du portail. Publier le déploiement correspondant avec les bonnes variables Supabase.
-4. Tester connexion professeur, connexion élève et lecture d'un résultat de test avant de rouvrir. Une restauration au point de sauvegarde ne contient pas les écritures postérieures ; ne pas rouvrir en perdant ces écritures sans les avoir traitées.
+3. Rétablir ensemble l'ancien site **et sa base compatible**. Si la version de secours est antérieure aux variables ci-dessus, préparer avant la migration une version de secours qui reprend `supabase-config.js`, `src/supabase.js` et `netlify/edge-functions/gate.js` avec ce paramétrage. La reconstruire avec les quatre variables du projet de secours ; ne pas simplement republier un ancien build qui contient l'ancienne URL.
+4. Réinstaller/vérifier les extensions et règles de la **version SQL retenue pour le retour arrière**. Ne pas appliquer automatiquement le dernier schéma à une ancienne application : choisir le schéma compatible avec elle. Pour rester sur la nouvelle version, relancer son `live_schema.sql` puis contrôler les tables de `supabase_realtime` et la tâche `prolycee_live_tick` de pg_cron. Vérifier les buckets, droits et fichiers de Storage séparément.
+5. Vérifier l'activation de l'authentification anonyme dans le projet ciblé, reconnecter les comptes de test via le portail et leurs codes personnels, puis tester une partie et le suivi. Le test local de restauration ne couvre pas les sessions et services managés de Supabase.
+6. Tester connexion professeur, connexion élève et lecture d'un résultat de test avant de rouvrir. Une restauration au point de sauvegarde ne contient pas les écritures postérieures ; ne pas rouvrir en perdant ces écritures sans les avoir traitées.
 
 La restauration d'une sauvegarde complète dans une seconde base est couverte par `supabase/tests/run_local.py`. Ce test local ne remplace pas une répétition du retour arrière avec la configuration réelle de Supabase et Netlify.
 
@@ -42,8 +51,11 @@ La restauration d'une sauvegarde complète dans une seconde base est couverte pa
 - `add_xp` n'accepte plus de gains depuis le navigateur. Les XP existants restent conservés ; la migration n'attribue rien rétroactivement aux anciennes parties.
 - À la fin d'une nouvelle partie, la base calcule les gains sur les réponses corrigées. QCM : 100 XP par réponse juste, bonus de séries de 3/5 réponses justes (50/150 XP), et 300 XP si toutes les questions ont une réponse corrigée. Tir à la corde : 150 XP par réponse juste et 200 XP aux participants actifs de l'équipe gagnante (égalité : aucun bonus).
 - Un registre par partie et élève empêche les doubles attributions. Les invités ne cumulent pas d'XP. Les clics sur les ressources et les entraînements locaux ne créditent plus la progression persistante.
+- En QCM manuel, le bouton de fin corrige la question courante avant de terminer. L'appel SQL direct refuse une fin qui oublierait des réponses non corrigées. En automatique, une fin anticipée corrige la question courante depuis les corrections stockées en base.
 - L'en-tête relit les XP enregistrés lors d'un changement d'écran ou d'un retour à l'onglet. Aucun incrément optimiste n'est appliqué depuis le navigateur.
-- `set_identity` et `join_game` partagent le même compteur d'échecs de code personnel. Un code inconnu dans `join_game` renvoie une liste vide, affichée comme une erreur dans l'interface : ce retour normal permet de conserver l'échec en base au lieu de l'annuler avec une exception.
+- `set_identity` et `join_game` partagent le même compteur : 8 échecs en 10 minutes **par session Supabase**, sans lire `x-forwarded-for`. Les élèves derrière le même réseau ne partagent pas ce quota. Un plafond serveur global de 600 échecs par minute limite les tentatives multipliant les sessions ; il ne dépend d'aucun en-tête client. Ce sont des protections contre les essais, pas une garantie d'identité forte avec des codes de quatre caractères.
+- Le professeur peut rejoindre une partie avec un code personnel pour tester. Utiliser uniquement des comptes de test pour ne pas modifier les résultats d'un véritable élève.
+- Un code inconnu dans `join_game` renvoie une liste vide, affichée comme une erreur dans l'interface : ce retour normal permet de conserver l'échec en base au lieu de l'annuler avec une exception.
 
 ## Tests SQL reproductibles sans base de production
 
@@ -71,4 +83,3 @@ Tout ce qui suit **reste à vérifier en production** — les tests locaux (ci-d
 | 9 | Tir à la corde en **automatique** | Idem ; équipes avancent ensemble |
 | 10 | Recharger (élève, prof) après la partie | « Mes résultats » et « Tentatives » montrent la partie, sans double score |
 | 11 | Partie ouverte sans clic prof, pg_cron actif : fermer l'écran prof | La partie continue d'avancer |
-

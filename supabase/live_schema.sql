@@ -430,7 +430,26 @@ end $$;
 
 create or replace function host_finish(p_secret text, p_game uuid) returns void
 language plpgsql security definer set search_path = public as $$
-begin perform _check_prof(p_secret); update live_games set status = 'finished' where id = p_game; end $$;
+declare g live_games; v_spec jsonb;
+begin
+  perform _check_prof(p_secret);
+  select * into g from live_games where id = p_game for update;
+  if not found then return; end if;
+  if g.status = 'question' then
+    if g.auto then
+      -- Une fin anticipée utilise la correction de la question réellement en cours,
+      -- pas un index éventuellement périmé reçu depuis l'écran professeur.
+      select specs -> g.q_index into v_spec from live_secrets where game_id = g.id;
+      if v_spec is null then raise exception 'Correction indisponible : la partie ne peut pas être terminée'; end if;
+      perform _reveal_game(g.id, v_spec, coalesce((g.questions -> g.q_index ->> 'time')::int, 30));
+    elsif g.mode <> 'tug' and exists (
+      select 1 from live_answers where game_id = g.id and q_index = g.q_index and correct is null
+    ) then
+      raise exception 'Corrige la question en cours avant de terminer la partie';
+    end if;
+  end if;
+  update live_games set status = 'finished' where id = p_game;
+end $$;
 
 -- ── 6. Fonctions élèves ──────────────────────────────────────────
 create or replace function join_game(p_pin text, p_code text, p_nom text)
@@ -895,15 +914,25 @@ end $$;
 -- Retour normal sur code inconnu : une exception annulerait le compteur d'échec.
 create or replace function _personal_code(p_code text) returns roster
 language plpgsql security definer set search_path = public as $$
-declare r roster; v_who text := 'perso:' || _who();
+declare r roster; v_who text := 'perso:uid:' || auth.uid()::text;
 begin
+  -- Le professeur connaît déjà la liste et ses codes ; il peut tester une partie.
+  if is_prof() then
+    select * into r from roster where code = upper(trim(coalesce(p_code, '')));
+    return r;
+  end if;
   if my_role() is distinct from 'eleve' then raise exception 'Accès refusé'; end if;
-  perform pg_advisory_xact_lock(hashtextextended(v_who, 0));
+  -- auth.uid() est établi par Supabase : aucune valeur d'en-tête fournie par le client.
+  -- Un plafond serveur global freine aussi le renouvellement des sessions anonymes.
+  perform pg_advisory_xact_lock(hashtextextended('perso:global', 0));
   if (select count(*) from access_attempts where who = v_who and at > now() - interval '10 minutes') >= 8 then
     raise exception 'Trop d''essais, réessaie dans quelques minutes';
   end if;
+  if (select count(*) from access_attempts where who = 'perso:global' and at > now() - interval '1 minute') >= 600 then
+    raise exception 'Trop de tentatives sur le service, réessaie dans une minute';
+  end if;
   select * into r from roster where code = upper(trim(coalesce(p_code, '')));
-  if not found then insert into access_attempts (who) values (v_who); end if;
+  if not found then insert into access_attempts (who) values (v_who), ('perso:global'); end if;
   return r;
 end $$;
 revoke all on function _personal_code(text) from public, anon, authenticated;

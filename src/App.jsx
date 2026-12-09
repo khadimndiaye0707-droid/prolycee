@@ -436,6 +436,7 @@ function StudentDashboard({user}){
     <Card style={{marginBottom:"1rem"}}>
       <SectionTitle>🎮 Activités</SectionTitle>
       <p className="hint">Quand ton prof lance une partie, rejoins-la avec le code ou le lien qu'il te donne.</p>
+      <p className="hint">Les XP sont crédités à la fin des parties corrigées. Consulter une ressource ne rapporte pas d'XP.</p>
       <a className="btn btn-primary" href="/jouer">🎮 Rejoindre une partie</a>
     </Card>
     {!m&&<div className="banner" data-tone="neutral" role="status">Ta classe est déterminée par ton code personnel (donné par ton prof). Sans code personnel, tu accèdes seulement aux activités ouvertes à tous.</div>}
@@ -837,6 +838,7 @@ function Kahoot({onAddXP}){
         {combo>=2&&<span className="badge" style={tone("#8c2f39")}>🔥 Combo x{combo}</span>}
         <span className="page-meta num">Question {qIdx+1}/{playing.questions.length}</span>
       </PageHeader>
+      <Callout>Entraînement individuel : aucun XP ajouté à la progression.</Callout>
       <div className="card card-accent kh-question">
         <h2 className="kh-q">{q.q}</h2>
         <div className="kh-timer" role="timer" aria-label={`${timer} secondes restantes`} style={{color:timerColor}}>{timer}<small>s</small></div>
@@ -845,7 +847,7 @@ function Kahoot({onAddXP}){
       <QuestionView key={qIdx} q={q} locked={chosen!==null} onAnswer={resolve} reveal={chosen!==null?{spec:answerSpec(q),mine}:null}/>
       {chosen!==null&&<>
         <div className="banner" data-tone={chosen!==-1&&isCorrectSolo(q,mine)?"ok":"ko"} role="status">
-          {chosen!==-1&&isCorrectSolo(q,mine)?`✅ Correct ! +${XP_GAINS.kahoot_correct} XP`:(chosen===-1?"⏱️ Temps écoulé":"❌ Incorrect")}
+          {chosen!==-1&&isCorrectSolo(q,mine)?"✅ Correct !":(chosen===-1?"⏱️ Temps écoulé":"❌ Incorrect")}
         </div>
         <Card style={{marginBottom:"1rem"}}>
           <div className="overline" style={{marginBottom:"0.3rem"}}>🏆 Scores</div>
@@ -867,7 +869,7 @@ function Kahoot({onAddXP}){
     return <div className="result">
       <div className="result-emoji" aria-hidden="true">🏆</div>
       <h1 className="page-title" style={{marginBottom:"1rem"}}>Quiz terminé !</h1>
-      <Callout style={{textAlign:"center",fontSize:"0.95rem",marginBottom:"1.5rem"}}>⭐ +{XP_GAINS.kahoot_win} XP bonus !</Callout>
+      <Callout style={{textAlign:"center",fontSize:"0.95rem",marginBottom:"1.5rem"}}>Entraînement terminé : aucun XP ajouté aux comptes élèves.</Callout>
       <Card style={{textAlign:"left",marginBottom:"1.5rem"}}>
         <SectionTitle>Classement final</SectionTitle>
         {sorted.map(([name,pts],i)=>(
@@ -1095,7 +1097,7 @@ function TugOfWar({onAddXP}){
       <div className="result-emoji" aria-hidden="true">🎉</div>
       <h1 className="page-title">Fin du match !</h1>
       <div className="result-winner">{scoreA===scoreB?"🤝 Égalité !":scoreA>scoreB?`🏆 ${teamA}`:`🏆 ${teamB}`}</div>
-      {winner&&<Callout style={{textAlign:"center",marginBottom:0}}>⭐ +{XP_GAINS.tug_win} XP pour la victoire !</Callout>}
+      <Callout style={{textAlign:"center",marginBottom:0}}>Mode sur un seul écran : aucun XP ajouté aux comptes élèves.</Callout>
       <div className="result-scores">
         <div><div className="result-score num" style={{color:"#0e7490"}}>{scoreA}</div><div className="hint">{teamA}</div></div>
         <div className="overline" style={{paddingTop:"1rem"}}>VS</div>
@@ -1123,7 +1125,7 @@ function TugOfWar({onAddXP}){
       </div>
       <div className="card kh-question" style={{marginBottom:"1rem"}}>
         <h1 className="kh-q">{q.q}</h1>
-        <div className="page-sub num" style={{marginTop:"0.4rem"}}>Question {qIdx+1}/{questions.length} · <span style={{color:"#166534",fontWeight:600}}>+{XP_GAINS.tug_correct} XP si correct</span></div>
+        <div className="page-sub num" style={{marginTop:"0.4rem"}}>Question {qIdx+1}/{questions.length} · Mode sur un seul écran, sans XP enregistré</div>
       </div>
       <div className="grid-2" style={{marginBottom:"1rem"}}>
         {[["a",teamA,"#0e7490",ansA,setAnsA],["b",teamB,"#c81e3a",ansB,setAnsB]].map(([team,name,col,val,setVal])=>(
@@ -1136,7 +1138,7 @@ function TugOfWar({onAddXP}){
       </div>
       {result&&<>
         <div className="banner" data-tone={result.winner?"ok":"neutral"} role="status">
-          {result.winner?`✅ ${result.winner} — +${XP_GAINS.tug_correct} XP !`:`❌ Incorrect !`} — Réponse : <strong>{result.answer}</strong>
+          {result.winner?`✅ ${result.winner}`:`❌ Incorrect !`} — Réponse : <strong>{result.answer}</strong>
         </div>
         <div style={{textAlign:"center"}}><Btn onClick={nextQ}>{qIdx+1<questions.length?"Question suivante →":"Voir le résultat 🏆"}</Btn></div>
       </>}
@@ -1151,7 +1153,7 @@ function TugOfWar({onAddXP}){
       {!lib.ready&&<LibraryLogin lib={lib}/>}
       <QuizList lib={lib} extras={[]} emptyHint="Aucun quiz enregistré pour l'instant (page QCM → « + Nouveau »)." actions={q=>(<Btn sm onClick={()=>setLiveQuiz(q)}>🪢 Lancer</Btn>)}/>
     </div>
-    <Callout>⭐ +{XP_GAINS.tug_correct} XP par bonne réponse · +{XP_GAINS.tug_win} XP pour la victoire (version une seule classe, ci-dessous)</Callout>
+    <Callout>Sur un seul écran : les scores restent dans cette séance, sans XP ajouté aux comptes élèves.</Callout>
     <div className="grid-2 stack-xs" style={{marginBottom:"1.2rem"}}>
       {[["a","Équipe Bleue","#0e7490",teamA,setTeamA],["b","Équipe Rouge","#c81e3a",teamB,setTeamB]].map(([t,placeholder,col,val,setVal])=>(
         <div key={t} className="card card-accent" style={{"--accent":col}}>
@@ -1356,4 +1358,3 @@ function AppShell({access}){
     </div>
   </div>;
 }
-

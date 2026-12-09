@@ -10,13 +10,16 @@ P = '00000000-0000-0000-0000-0000000000a1'
 A = '00000000-0000-0000-0000-00000000000a'
 B = '00000000-0000-0000-0000-00000000000b'
 G = '00000000-0000-0000-0000-00000000000c'
+D = '00000000-0000-0000-0000-00000000000d'
 PROF = 'Prof-Secret-2026!'
 ELEVE = 'Classe-2026'
 checks = 0
 
 
-def run(sql, uid=None, error=False):
+def run(sql, uid=None, error=False, ip=None):
     pre = f"set role authenticated;set request.jwt.claim.sub='{uid}';" if uid else ''
+    if ip:
+        pre += "set request.headers='" + json.dumps({'x-forwarded-for': ip}) + "';"
     r = subprocess.run(PSQL + ['-v', 'ON_ERROR_STOP=1', '-c', pre + sql], capture_output=True, text=True)
     if not error:
         assert r.returncode == 0, r.stderr
@@ -30,15 +33,15 @@ def check(name, condition):
     print('OK  ', name)
 
 
-def rpc(name, *args, uid=P):
+def rpc(name, *args, uid=P, ip=None):
     values = ','.join('null' if a is None else "'" + str(a).replace("'", "''") + "'" for a in args)
-    return run(f'select {name}({values})', uid)
+    return run(f'select {name}({values})', uid, ip=ip)
 
 
 run('truncate access_grants, access_attempts, live_answers, live_players, live_games, quizzes, roster cascade;')
 run(f"update app_config set value='{PROF}' where key='prof_secret';"
     f"insert into app_config(key,value) values ('student_code','{ELEVE}') on conflict(key) do update set value=excluded.value;")
-for uid, code, role in [(P, PROF, 'prof'), (A, ELEVE, 'eleve'), (B, ELEVE, 'eleve'), (G, ELEVE, 'eleve')]:
+for uid, code, role in [(P, PROF, 'prof'), (A, ELEVE, 'eleve'), (B, ELEVE, 'eleve'), (G, ELEVE, 'eleve'), (D, ELEVE, 'eleve')]:
     rpc('redeem_code', code, role, uid=uid)
 run("insert into roster(classe,nom,code,xp) values ('seconde','Test A','AAAA',40),('seconde','Test B','BBBB',0);")
 rpc('set_identity', 'AAAA', '', '', uid=A)
@@ -53,12 +56,24 @@ def new_game(mode='revision', total=3, auto=False):
 
 g, pin = new_game()
 for i in range(4):
-    check('join_game invalide ne crée aucun joueur', rpc('join_game', pin, 'ZZZZ', '', uid=G) == '')
-    check('set_identity invalide reste un retour normal', 'Code personnel inconnu' in rpc('set_identity', 'ZZZZ', '', '', uid=G))
-check('huit échecs conservés après les retours RPC', run("select count(*) from access_attempts where who like 'perso:%'") == '8')
+    check('join_game invalide ne crée aucun joueur', rpc('join_game', pin, 'ZZZZ', '', uid=G, ip='10.0.0.1') == '')
+    check('set_identity invalide reste un retour normal', 'Code personnel inconnu' in rpc('set_identity', 'ZZZZ', '', '', uid=G, ip='10.0.0.1'))
+check('huit échecs conservés par session après les retours RPC', run("select count(*) from access_attempts where who like 'perso:uid:%'") == '8')
 check('limite partagée bloque join_game avec un code valide', "Trop d'essais" in run(f"select * from join_game('{pin}','AAAA','')", G, error=True))
 check('limite partagée bloque set_identity', "Trop d'essais" in run("select set_identity('AAAA','','')", G, error=True))
-check('autre session autorisée', json.loads(rpc('set_identity', 'AAAA', '', '', uid=A))['ok'])
+check('autre élève sur la même IP autorisé', json.loads(rpc('set_identity', 'AAAA', '', '', uid=A, ip='10.0.0.1'))['ok'])
+check('changer l’en-tête ne débloque pas la session', "Trop d'essais" in run("select set_identity('AAAA','','')", G, error=True, ip='adresse-client-truquee'))
+blocked = 0
+for i in range(30):
+    result = run("select set_identity('ZZZZ','','')", D, error=True, ip=f'198.51.100.{i}')
+    blocked += "Trop d'essais" in result
+check('30 en-têtes différents : seulement huit recherches autorisées', blocked == 22)
+check('compteur lié à l’identité, pas aux en-têtes', run(f"select count(*) from access_attempts where who='perso:uid:{D}'") == '8')
+run("insert into access_attempts(who) select 'perso:global' from generate_series(1,600)")
+check('plafond global indépendant des en-têtes', 'Trop de tentatives' in run("select set_identity('AAAA','','')", A, error=True, ip='autre-adresse-truquee'))
+gp, pinp = new_game()
+check('le professeur peut tester un code personnel même pendant le blocage', len(run(f"select player_id from join_game('{pinp}','BBBB','')", P)) == 36)
+run("delete from access_attempts where who='perso:global'")
 check('RPC interne non accessible', 'permission denied' in run("select _personal_code('AAAA')", A, error=True))
 check('montant XP arbitraire interdit', 'permission denied' in run('select add_xp(500)', A, error=True))
 check('XP existants inchangés', run("select xp from roster where code='AAAA'") == '40')
@@ -127,4 +142,22 @@ for q in range(5):
     rpc('host_reveal', PROF, gc, json.dumps({'type': 'qcm', 'correct': 0}), 30)
 rpc('host_finish', PROF, gc)
 check('série de cinq : 500 + 50 + 150 + 300 XP', run("select xp from roster where code='BBBB'") == '1000')
+
+# Une fin prématurée ne doit pas oublier silencieusement les réponses de la dernière question.
+gf, pinf = new_game(total=1)
+pf = join(gf, pinf, B)
+rpc('host_set_question', PROF, gf, 0, json.dumps({'q': 'Q', 'answers': ['oui', 'non'], 'time': 30}))
+rpc('submit_answer', pf, 0, 0, 100, uid=B)
+check('fin manuelle sans correction : message explicite', 'Corrige la question' in run(f"select host_finish('{PROF}','{gf}')", P, error=True))
+check('partie conservée pour correction, XP inchangés', run(f"select status from live_games where id='{gf}'") == 'question' and run("select xp from roster where code='BBBB'") == '1000')
+rpc('host_reveal', PROF, gf, json.dumps({'type': 'qcm', 'correct': 0}), 30)
+rpc('host_finish', PROF, gf)
+check('correction puis fin : dernière réponse créditée', run("select xp from roster where code='BBBB'") == '1400')
+
+gf, pinf = new_game(total=1, auto=True)
+pf = join(gf, pinf, B)
+rpc('host_auto_start', PROF, gf, json.dumps([{'type': 'qcm', 'q': 'Q', 'answers': ['oui', 'non'], 'time': 30}]), json.dumps([{'type': 'qcm', 'correct': 0}]))
+rpc('submit_answer', pf, 0, 0, 100, uid=B)
+rpc('host_finish', PROF, gf)
+check('fin anticipée en auto : correction serveur et XP crédités', run("select xp from roster where code='BBBB'") == '1800')
 print(f'\n{checks} contrôles de durcissement, 0 échec')

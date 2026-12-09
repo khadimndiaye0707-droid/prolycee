@@ -99,4 +99,3 @@ subprocess.run(PSQL+["-v","ON_ERROR_STOP=1","-f","../live_schema.sql"],capture_o
 check("progression modifiée conservée après relance du script", run("select get_progression('terminale')",'authenticated',P), "Etude A")
 check("élèves conservés après relance", run("select count(*) from roster"), "3")
 print("\nÉCHECS:",fails)
-
