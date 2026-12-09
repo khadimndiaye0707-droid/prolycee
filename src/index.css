@@ -951,3 +951,8 @@ button.res:hover { background: var(--ivory-2); }
 .nb-flow .card{border:3px solid #111;box-shadow:5px 5px 0 #111;border-radius:0}
 .nb-flow .kh-answer{border:3px solid #111;border-radius:0;box-shadow:4px 4px 0 #111}
 @media (prefers-reduced-motion:reduce){.nb-char,.nb-fan,.nb-bubble,.nb-team.nb-fall{animation:none}.nb-scene .nb-team,.nb-scene .nb-ribbon{transition:none}}
+
+/* Lien élève de la session (à coller dans l'ENT), à côté du QR code */
+.join-link { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; justify-content: center; margin: 0.8rem 0 0.4rem; }
+.join-link-url { flex: 1 1 260px; max-width: 420px; font-variant-numeric: tabular-nums; }
+.join-link-compact { margin: 0; display: inline-flex; }

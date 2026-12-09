@@ -1,12 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "./supabase";
 import { LiveHost, LiveJoin, Roster, LiveChampionship } from "./Live";
+import { studentJoinUrl } from "./liveUrl";
 import { QuestionView } from "./QuizParts";
 import { QuestionEditor, ImportPanel, LibraryLogin } from "./QuizEditor";
 import { useLibrary, useSecret } from "./hooks";
 import { bootAccess, leave } from "./access";
-import { emptyQuestion, answerSpec, isCorrectSolo, validateQuestion, normalizeQuestion } from "./quizLogic";
-import qcmPremierePlans from "./data/qcm-premiere-lecture-plans.json";
+import { emptyQuestion, answerSpec, isCorrectSolo, validateQuestion } from "./quizLogic";
 
 // ── XP SYSTEM ────────────────────────────────────────────────
 const LEVELS = [
@@ -32,67 +32,19 @@ function getLevelInfo(xp) {
   return { current, next, progress };
 }
 
-function STUDENTS_DATA() {
-  return [
-    { name:"Amara D.",    classe:"terminale", s1:16, s2:15, s3:14, kahoot:1050, avg:15.2, xp:2800 },
-    { name:"Youssef M.",  classe:"terminale", s1:14, s2:13, s3:15, kahoot:920,  avg:14,   xp:1900 },
-    { name:"Kevin T.",    classe:"premiere",  s1:12, s2:14, s3:11, kahoot:780,  avg:12.5, xp:1200 },
-    { name:"Saliou B.",   classe:"seconde",   s1:17, s2:16, s3:18, kahoot:1200, avg:17,   xp:4200 },
-    { name:"Lucas P.",    classe:"terminale", s1:10, s2:11, s3:9,  kahoot:600,  avg:10,   xp:680  },
-    { name:"Fatou N.",    classe:"premiere",  s1:15, s2:14, s3:16, kahoot:950,  avg:15,   xp:2100 },
-    { name:"Thomas R.",   classe:"seconde",   s1:13, s2:12, s3:14, kahoot:820,  avg:13,   xp:1450 },
-  ];
+// ── Progressions : stockées en base (une par classe), lues via la base — jamais en dur dans le site ──
+function useMyProgression(){
+  const [seqs,setSeqs]=useState(null);
+  useEffect(()=>{
+    let off=false;
+    supabase.rpc("get_progression").then(({data})=>{if(!off)setSeqs(Array.isArray(data)?data:[]);});
+    return()=>{off=true;};
+  },[]);
+  return seqs;
 }
-const STUDENTS = STUDENTS_DATA();
 
-const SEQUENCES = {
-  seconde:[
-    {num:"01",title:"Progression à venir",periode:"Année scolaire",semaines:"À définir",
-     resources:[{icon:"📋",name:"Contenu à importer depuis le fichier Excel de progression",s:"soon"}]},
-  ],
-  premiere:[
-    {num:"01",title:"Progression à venir",periode:"Année scolaire",semaines:"À définir",
-     resources:[{icon:"📋",name:"Contenu à importer depuis le fichier Excel de progression",s:"soon"}]},
-  ],
-  terminale:[
-    {num:"01",title:"Progression à venir",periode:"Année scolaire",semaines:"À définir",
-     resources:[{icon:"📋",name:"Contenu à importer depuis le fichier Excel de progression",s:"soon"}]},
-  ],
-};
-
-const TOW_QS = {
-  seconde:[
-    {q:"Que signifie PLU ?",a:"plan local d'urbanisme"},
-    {q:"Que signifie BIM ?",a:"building information modeling"},
-    {q:"Quel logiciel sert à faire une maquette numérique 3D du bâtiment ?",a:"revit"},
-  ],
-  premiere:[
-    {q:"Que signifie CCTP ?",a:"cahier des clauses techniques particulières"},
-    {q:"Que signifie ERP ?",a:"établissement recevant du public"},
-    {q:"Que signifie PMR ?",a:"personne à mobilité réduite"},
-  ],
-  terminale:[
-    {q:"Que signifie Bbio ?",a:"besoin bioclimatique"},
-    {q:"Que signifie CEP ?",a:"consommation en énergie primaire"},
-    {q:"Que signifie RE2020 ?",a:"réglementation environnementale 2020"},
-  ]
-};
-
-const SAMPLE_QUIZ = {
-  id:1, title:"Bienvenue TBAA — Quiz de démarrage", filiere:"terminale",
-  questions:[
-    {q:"Que signifie BIM ?",answers:["Building Information Modeling","Base Immobilière Municipale","Bureau Interne des Marchés","Bâtiment Intelligent Modulaire"],correct:0,time:20},
-    {q:"Que signifie PLU ?",answers:["Plan Local d'Urbanisme","Permis Légal Unique","Plan de Livraison Urbain","Programme Local d'Urbanisme"],correct:0,time:20},
-    {q:"Quel logiciel BIM est utilisé pour la maquette numérique ?",answers:["Revit","Excel","Photoshop","Chrome"],correct:0,time:15},
-    {q:"Que signifie PMR ?",answers:["Personne à Mobilité Réduite","Plan de Mise en Route","Protection Murale Renforcée","Passage Multi-Résidentiel"],correct:0,time:20},
-  ]
-};
-
-// QCM « Lecture de plans » (1ère TBAA) : 20 questions sur 2 plans (Catenoy, Clos des Oliviers), fournis avec le dossier public/plans
-const QUIZ_PREMIERE_PLANS = {
-  id:"builtin-premiere-lecture-plans", title:qcmPremierePlans.titre, filiere:"premiere", theme:"Lecture de plans",
-  questions:qcmPremierePlans.questions.map(r=>normalizeQuestion(r).question),
-};
+// Mode « un seul écran » du tir à la corde : le professeur saisit ses questions (aucune question d'exemple intégrée).
+const blankTow=()=>[{q:"",a:""},{q:"",a:""},{q:"",a:""}];
 
 // ── THÈME ────────────────────────────────────────────────────
 // Mise en page, boutons, champs et responsive sont dans index.css.
@@ -151,15 +103,6 @@ function Callout({color="#a16207",children,style={}}){
   return <div className="callout" style={{...tone(color),"--accent":color,...style}}>{children}</div>;
 }
 function Avatar({name,sm}){return <div className="avatar" data-size={sm?"sm":undefined} aria-hidden="true">{name[0]}</div>;}
-function Progress({value,color,label}){
-  return <div className="progress" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-    <div style={{width:`${value}%`,background:color}}/>
-  </div>;
-}
-function NotePill({val}){
-  const color=val>=14?"#15803d":val>=10?"#a16207":"#c81e3a";
-  return <span className="badge note-pill num" style={tone(color)}>{val}</span>;
-}
 function XPBadge({xp,size="sm"}){
   const {current}=getLevelInfo(xp);
   return <span className="xp-badge" data-size={size} style={tone(current.color)}>
@@ -232,13 +175,12 @@ function Identify({onDone}){
   const [mode,setMode]=useState("perso"); // perso | invite
   const [perso,setPerso]=useState("");
   const [nom,setNom]=useState("");
-  const [classe,setClasse]=useState("seconde");
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
 
   const submit=async()=>{
     setLoading(true);setError("");
-    const {data,error:err}=await supabase.rpc("set_identity",mode==="perso"?{p_perso:perso,p_nom:"",p_classe:""}:{p_perso:"",p_nom:nom,p_classe:classe});
+    const {data,error:err}=await supabase.rpc("set_identity",mode==="perso"?{p_perso:perso,p_nom:"",p_classe:""}:{p_perso:"",p_nom:nom,p_classe:""});
     setLoading(false);
     if(err){setError(err.message);return;}
     if(!data?.ok){setError(data?.error||"Identification impossible");return;}
@@ -263,15 +205,7 @@ function Identify({onDone}){
           <Label htmlFor="id-nom">Ton prénom</Label>
           <input id="id-nom" className="field" autoComplete="given-name" placeholder="Ex : Amara" maxLength={20} value={nom} onChange={e=>setNom(e.target.value)}/>
         </div>
-        <div className="form-row">
-          <Label htmlFor="id-classe">Ta classe</Label>
-          <select id="id-classe" className="field" value={classe} onChange={e=>setClasse(e.target.value)}>
-            <option value="seconde">🏛️ Seconde</option>
-            <option value="premiere">🏛️ 1ère TBAA</option>
-            <option value="terminale">🏛️ Terminale TBAA</option>
-          </select>
-          <div className="hint">Sans code personnel, ta progression n'est pas sauvegardée.</div>
-        </div>
+        <div className="hint">Sans code personnel, tu accèdes seulement aux activités ouvertes à tous : ta classe est donnée par ton code personnel, pas par un choix.</div>
       </>)}
       {error&&<div className="alert" role="alert">{error}</div>}
       <button type="submit" disabled={loading||(mode==="perso"?!perso.trim():!nom.trim())} className="btn btn-primary btn-lg btn-block">{loading?"⏳ Chargement...":"Continuer →"}</button>
@@ -280,28 +214,36 @@ function Identify({onDone}){
   </AccessScreen>;
 }
 
+// Pages accessibles à un élève (le reste est réservé au professeur ; la base le vérifie aussi)
+const STUDENT_PANELS=["dashboard","classes","join","results","championship"];
+
 function userFrom(a){
   if(!a) return null;
   if(a.role==="prof") return {role:"prof",name:"M. Khadim"};
   if(!a.identified) return null;
-  return {role:"eleve",name:a.nom,classe:a.classe,xp:a.xp||0,roster:!!a.roster};
+  return {role:"eleve",name:a.nom,classe:a.classe||null,xp:a.xp||0,roster:!!a.roster};
 }
 
 // ── SIDEBAR ───────────────────────────────────────────────────
 // ≥ 900 px : colonne fixe. En dessous : panneau repliable ouvert par le bouton « Menu » de l'en-tête.
 function Sidebar({active,setActive,user,open,onClose,onLogout}){
-  const items=[
+  const items=user.role==="prof"?[
     {id:"dashboard",icon:"🏠",label:"Tableau de bord"},
     {id:"classes",icon:"📚",label:"Mes Classes"},
     {id:"notes",icon:"📊",label:"Notes & Suivi"},
-    ...(user.role==="prof"?[{id:"roster",icon:"🧑‍🎓",label:"Élèves & codes"}]:[]),
+    {id:"roster",icon:"🧑‍🎓",label:"Élèves & codes"},
     null,
-    {id:"kahoot",icon:"🎮",label:"Kahoot"},
-    {id:"tugofwar",icon:"🎯",label:"Tug of War"},
+    {id:"kahoot",icon:"🎮",label:"QCM"},
+    {id:"tugofwar",icon:"🎯",label:"Tir à la corde"},
     {id:"championship",icon:"🏆",label:"Championnat"},
     null,
-    {id:"xp",icon:"⭐",label:"Mon XP"},
-    ...(user.role==="prof"?[null,{id:"moodle",icon:"🎓",label:"Éléa / Moodle"}]:[]),
+    {id:"moodle",icon:"🎓",label:"Éléa / Moodle"},
+  ]:[
+    {id:"dashboard",icon:"🏠",label:"Accueil"},
+    {id:"classes",icon:"📚",label:"Mes activités"},
+    {id:"join",icon:"🎮",label:"Rejoindre une partie"},
+    {id:"results",icon:"📈",label:"Mes résultats"},
+    {id:"championship",icon:"🏆",label:"Classement de ma classe"},
   ];
   const groups=["Jeux","Progression","Ressources"];
   return <>
@@ -316,7 +258,7 @@ function Sidebar({active,setActive,user,open,onClose,onLogout}){
         <button type="button" key={item.id} className="nav-item" aria-current={active===item.id?"page":undefined} onClick={()=>{setActive(item.id);onClose();}}>
           <span className="nav-icon" aria-hidden="true">{item.icon}</span>
           {item.label}
-          {item.id==="xp"&&<span className="nav-tag">XP</span>}
+          
         </button>
       ))}
       <div className="sidebar-account">
@@ -329,12 +271,11 @@ function Sidebar({active,setActive,user,open,onClose,onLogout}){
 }
 
 // ── XP PAGE ───────────────────────────────────────────────────
-function XPPage({user,onAddXP}){
+function XPPage({user,embedded}){
   const xp=user.xp||0;
-  const {current,next,progress}=getLevelInfo(xp);
-  const sorted=[...STUDENTS].sort((a,b)=>b.xp-a.xp);
+  const {current}=getLevelInfo(xp);
   return <div>
-    <PageHeader icon="⭐" title="Mon XP" subtitle="Niveaux, gains et classement"/>
+    {!embedded&&<PageHeader icon="⭐" title="Mon XP" subtitle="Niveaux et gains"/>}
     <section className="hero">
       <div className="hero-top">
         <div className="level-tile" style={{borderColor:edge(current.color)}} aria-hidden="true">{current.icon}</div>
@@ -374,7 +315,7 @@ function XPPage({user,onAddXP}){
     <Card style={{marginBottom:"1.5rem"}}>
       <SectionTitle>💡 Comment gagner des XP</SectionTitle>
       <div className="grid-auto" style={{"--min":"250px",gap:"0.6rem"}}>
-        {[["🎮","Kahoot — bonne réponse","+100 XP","#0e7490"],["🏆","Kahoot — victoire finale","+300 XP","#a16207"],["🎯","Tug of War — bonne réponse","+150 XP","#8c2f39"],["💪","Tug of War — victoire","+200 XP","#c81e3a"],["📖","Consulter une ressource","+20 XP","#15803d"],["🔥","Combo 3 bonnes réponses","+50 XP","#6d28d9"],["⚡","Combo 5 bonnes réponses","+150 XP","#6d28d9"]].map(([icon,label,gain,col])=>(
+        {[["🎮","QCM — bonne réponse","+100 XP","#0e7490"],["🏆","QCM — victoire finale","+300 XP","#a16207"],["🎯","Tir à la corde — bonne réponse","+150 XP","#8c2f39"],["💪","Tir à la corde — victoire","+200 XP","#c81e3a"],["📖","Consulter une ressource","+20 XP","#15803d"],["🔥","Combo 3 bonnes réponses","+50 XP","#6d28d9"],["⚡","Combo 5 bonnes réponses","+150 XP","#6d28d9"]].map(([icon,label,gain,col])=>(
           <div key={label} className="gain">
             <span style={{fontSize:"1.2rem"}} aria-hidden="true">{icon}</span>
             <div className="gain-label">{label}</div>
@@ -384,160 +325,230 @@ function XPPage({user,onAddXP}){
       </div>
     </Card>
 
-    <Card>
-      <SectionTitle>🏆 Classement XP</SectionTitle>
-      {sorted.map((st,i)=>{
-        const {current:lvl}=getLevelInfo(st.xp);
-        return <div key={st.name} className="rank-row">
-          <div className="rank-pos">{i===0?"🥇":i===1?"🥈":i===2?"🥉":i+1}</div>
-          <Avatar name={st.name}/>
-          <div className="rank-who"><div className="rank-name">{st.name}</div><XPBadge xp={st.xp}/></div>
-          <div className="rank-xp num">{st.xp}<small>XP</small></div>
-        </div>;
-      })}
-    </Card>
+  </div>;
+}
 
-    {user.role==="eleve"&&<div style={{marginTop:"1rem",textAlign:"center"}}><Btn onClick={()=>onAddXP(100,"Test XP")} variant="secondary" sm>🧪 Test +100 XP</Btn></div>}
+const CLASS_META={
+  seconde:{label:"Tronc commun",title:"Seconde",sub:"Seconde famille des métiers du bâtiment",icon:"🏛️",color:"#0e7490"},
+  premiere:{label:"Bac Pro",title:"1ère TBAA",sub:"Technicien du Bâtiment — Option Assistant en Architecture",icon:"📐",color:"#6d28d9"},
+  terminale:{label:"Bac Pro",title:"Terminale TBAA",sub:"Technicien du Bâtiment — Option Assistant en Architecture",icon:"🏗️",color:"#a16207"},
+};
+const STATUS_LABELS={ok:"Disponible",wip:"En cours",soon:"Bientôt"};
+
+// Progression d'une classe (lecture) : accordéon des séquences
+function SequenceList({seqs,color,onView}){
+  const [open,setOpen]=useState(null);
+  if(seqs===null) return <Card><div role="status" style={{textAlign:"center",color:"#5b6472",padding:"1.5rem"}}>⏳ Chargement…</div></Card>;
+  if(seqs.length===0) return <Card><p className="hint">Aucune progression publiée pour cette classe pour le moment.</p></Card>;
+  return <>{seqs.map((seq,i)=>(
+    <div key={i} className="acc">
+      <button type="button" className="acc-head" aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)}>
+        <span className="acc-num num" style={{color:ink(color)}}>{seq.num}</span>
+        <span className="acc-text"><span className="acc-title">{seq.title}</span><span className="acc-meta">📅 {seq.periode} · {seq.semaines}</span></span>
+        <span className="acc-chevron" aria-hidden="true">▶</span>
+      </button>
+      {open===i&&<div className="acc-body">
+        {(seq.resources||[]).map((r,j)=>(
+          <div key={j} className="res" onClick={()=>{if(r.s==="ok"&&onView)onView();}}>
+            <span className="res-icon" aria-hidden="true">{r.icon}</span>
+            <span className="res-name">{r.name}</span>
+            {r.s==="ok"&&onView&&<span className="res-xp">+{XP_GAINS.resource_view} XP</span>}
+            <span className="badge" style={tone(r.s==="ok"?"#15803d":r.s==="wip"?"#8c2f39":"#5b6472")}>{STATUS_LABELS[r.s]||"Bientôt"}</span>
+          </div>
+        ))}
+      </div>}
+    </div>
+  ))}</>;
+}
+
+// Page professeur : modifier la progression d'une classe (enregistrée en base)
+function ProgressionEditor({initial,saving,error,onSave,onCancel}){
+  const [seqs,setSeqs]=useState(()=>JSON.parse(JSON.stringify(initial)));
+  const setSeq=(i,patch)=>setSeqs(a=>a.map((x,k)=>k===i?{...x,...patch}:x));
+  const setRes=(i,j,patch)=>setSeqs(a=>a.map((x,k)=>k===i?{...x,resources:x.resources.map((r,l)=>l===j?{...r,...patch}:r)}:x));
+  const addSeq=()=>setSeqs(a=>[...a,{num:String(a.length+1).padStart(2,"0"),title:"",periode:"",semaines:"",resources:[]}]);
+  const move=(i,d)=>setSeqs(a=>{const b=[...a];const k=i+d;if(k<0||k>=b.length)return a;[b[i],b[k]]=[b[k],b[i]];return b;});
+  const valid=seqs.every(x=>x.title.trim());
+  return <div>
+    {seqs.map((seq,i)=>(
+      <Card key={i} style={{marginBottom:"0.8rem"}}>
+        <div className="grid-auto" style={{"--min":"150px",gap:"0.5rem"}}>
+          <input className="field" aria-label={`Numéro de la séquence ${i+1}`} placeholder="N°" value={seq.num} onChange={e=>setSeq(i,{num:e.target.value})}/>
+          <input className="field" aria-label={`Titre de la séquence ${i+1}`} placeholder="Titre" value={seq.title} onChange={e=>setSeq(i,{title:e.target.value})}/>
+          <input className="field" aria-label={`Période de la séquence ${i+1}`} placeholder="Période" value={seq.periode} onChange={e=>setSeq(i,{periode:e.target.value})}/>
+          <input className="field" aria-label={`Semaines de la séquence ${i+1}`} placeholder="Semaines" value={seq.semaines} onChange={e=>setSeq(i,{semaines:e.target.value})}/>
+        </div>
+        {(seq.resources||[]).map((r,j)=>(
+          <div key={j} className="btn-row" style={{marginTop:"0.5rem"}}>
+            <input className="field" style={{maxWidth:70}} aria-label="Icône" value={r.icon} onChange={e=>setRes(i,j,{icon:e.target.value})}/>
+            <input className="field" style={{flex:"1 1 220px"}} aria-label={`Ressource ${j+1} de la séquence ${i+1}`} placeholder="Ressource" value={r.name} onChange={e=>setRes(i,j,{name:e.target.value})}/>
+            <select className="field" style={{maxWidth:140}} aria-label="Statut" value={r.s||"soon"} onChange={e=>setRes(i,j,{s:e.target.value})}>
+              <option value="ok">Disponible</option><option value="wip">En cours</option><option value="soon">Bientôt</option>
+            </select>
+            <Btn sm variant="secondary" aria-label="Retirer la ressource" onClick={()=>setSeq(i,{resources:seq.resources.filter((_,l)=>l!==j)})}>✕</Btn>
+          </div>
+        ))}
+        <div className="btn-row" style={{marginTop:"0.6rem"}}>
+          <Btn sm variant="secondary" onClick={()=>setSeq(i,{resources:[...(seq.resources||[]),{icon:"📋",name:"",s:"soon"}]})}>+ Ressource</Btn>
+          <Btn sm variant="secondary" aria-label="Monter" onClick={()=>move(i,-1)}>↑</Btn>
+          <Btn sm variant="secondary" aria-label="Descendre" onClick={()=>move(i,1)}>↓</Btn>
+          <Btn sm variant="secondary" onClick={()=>setSeqs(a=>a.filter((_,k)=>k!==i))}>🗑 Supprimer la séquence</Btn>
+        </div>
+      </Card>
+    ))}
+    {error&&<div className="alert" role="alert">{error}</div>}
+    <div className="btn-row">
+      <Btn variant="secondary" onClick={addSeq}>+ Séquence</Btn>
+      <Btn disabled={saving||!valid} onClick={()=>onSave(seqs.map(x=>({...x,resources:(x.resources||[]).filter(r=>r.name.trim())})))}>{saving?"⏳ Enregistrement…":"💾 Enregistrer"}</Btn>
+      <Btn variant="secondary" onClick={onCancel}>Annuler</Btn>
+    </div>
+    {!valid&&<p className="hint">Chaque séquence doit avoir un titre.</p>}
   </div>;
 }
 
 // ── DASHBOARD ─────────────────────────────────────────────────
-function Dashboard({user,onAddXP}){
-  if(user.role==="eleve"){
-    const seqs=SEQUENCES[user.classe?.split("_")[0]]||SEQUENCES.seconde;
-    const [open,setOpen]=useState(null);
-    const xp=user.xp||0;
-    const {current}=getLevelInfo(xp);
-    const CLASSE_LABELS={
-      seconde:"🏛️ Seconde",
-      premiere:"🏛️ 1ère TBAA",
-      terminale:"🏛️ Terminale TBAA",
-    };
-    const labels={seconde:"🏛️ Seconde",premiere:"🏛️ 1ère TBAA",terminale:"🏛️ Terminale TBAA"};
-    return <div>
-      <section className="hero">
-        <div className="hero-top">
-          <div className="level-tile" style={{borderColor:edge(current.color)}} aria-hidden="true">{current.icon}</div>
-          <div className="hero-id">
-            <h1 className="hero-name">{user.name}</h1>
-            <div className="hero-sub">{CLASSE_LABELS[user.classe]||labels[user.classe?.split("_")[0]]||user.classe}</div>
-            <div className="hero-badges"><XPBadge xp={xp} size="lg"/><Badge type="orange">⚡ 5 TP réalisés</Badge></div>
-          </div>
-          <div className="hero-xp">
-            <div className="hero-xp-val num">{xp}</div>
-            <div className="overline">XP total</div>
-          </div>
-        </div>
-        <XPBar xp={xp}/>
-      </section>
-      <div className="stats" data-cols="4">
-        {[["14.5","#15803d","Moyenne générale"],["16","#0e7490","Meilleure note"],["87%","#a16207","Progression"],[`Niv.${current.level}`,current.color,"Niveau actuel"]].map(([v,col,label])=>(
-          <Card key={label} className="stat"><div className="stat-val" style={{color:col}}>{v}</div><div className="overline stat-label">{label}</div></Card>
-        ))}
-      </div>
-      <Card>
-        <SectionTitle>📚 Ma progression</SectionTitle>
-        {seqs.map((seq,i)=>(
-          <div key={i} className="acc">
-            <button type="button" className="acc-head" aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)}>
-              <span className="acc-num num" style={{color:"#8c2f39"}}>{seq.num}</span>
-              <span className="acc-text"><span className="acc-title">{seq.title}</span><span className="acc-meta">📅 {seq.periode} · {seq.semaines}</span></span>
-              <span className="acc-chevron" aria-hidden="true">▶</span>
-            </button>
-            {open===i&&<div className="acc-body">
-              {seq.resources.map((r,j)=>{
-                const view=()=>{if(r.s==="ok")onAddXP(XP_GAINS.resource_view,"Ressource consultée");};
-                const content=<>
-                  <span className="res-icon" aria-hidden="true">{r.icon}</span>
-                  <span className="res-name">{r.name}</span>
-                  {r.s==="ok"&&<span className="res-xp">+{XP_GAINS.resource_view} XP</span>}
-                  <span className="badge" style={tone(r.s==="ok"?"#15803d":r.s==="wip"?"#8c2f39":"#5b6472")}>{r.s==="ok"?"Disponible":r.s==="wip"?"En cours":"Bientôt"}</span>
-                </>;
-                // Ressource disponible : vrai bouton (utilisable au clavier) ; sinon simple ligne.
-                return r.s==="ok"
-                  ?<button type="button" key={j} className="res" onClick={view}>{content}</button>
-                  :<div key={j} className="res" onClick={view}>{content}</div>;
-              })}
-            </div>}
-          </div>
-        ))}
-      </Card>
-    </div>;
-  }
+function Dashboard({user}){
+  return user.role==="eleve"?<StudentDashboard user={user}/>:<ProfDashboard user={user}/>;
+}
 
-  const sorted=[...STUDENTS].sort((a,b)=>b.xp-a.xp).slice(0,3);
+// Espace élève : sa classe, ses points, ses activités — rien d'autre
+function StudentDashboard({user}){
+  const seqs=useMyProgression();
+  const xp=user.xp||0;
+  const {current}=getLevelInfo(xp);
+  const m=CLASS_META[user.classe];
+  return <div>
+    <section className="hero">
+      <div className="hero-top">
+        <div className="level-tile" style={{borderColor:edge(current.color)}} aria-hidden="true">{current.icon}</div>
+        <div className="hero-id">
+          <h1 className="hero-name">{user.name}</h1>
+          <div className="hero-sub">{m?`${m.icon} ${m.title}`:"Sans classe"}</div>
+          <div className="hero-badges"><XPBadge xp={xp} size="lg"/></div>
+        </div>
+        <div className="hero-xp">
+          <div className="hero-xp-val num">{xp}</div>
+          <div className="overline">XP total</div>
+        </div>
+      </div>
+      <XPBar xp={xp}/>
+    </section>
+    <Card style={{marginBottom:"1rem"}}>
+      <SectionTitle>🎮 Activités</SectionTitle>
+      <p className="hint">Quand ton prof lance une partie, rejoins-la avec le code ou le lien qu'il te donne.</p>
+      <p className="hint">Les XP sont crédités à la fin des parties corrigées. Consulter une ressource ne rapporte pas d'XP.</p>
+      <a className="btn btn-primary" href="/jouer">🎮 Rejoindre une partie</a>
+    </Card>
+    {!m&&<div className="banner" data-tone="neutral" role="status">Ta classe est déterminée par ton code personnel (donné par ton prof). Sans code personnel, tu accèdes seulement aux activités ouvertes à tous.</div>}
+    {m&&<Card>
+      <SectionTitle>📚 Ma progression</SectionTitle>
+      <SequenceList seqs={seqs} color={m.color}/>
+    </Card>}
+  </div>;
+}
+
+// Tableau de bord professeur : chiffres réels de ses listes
+function ProfDashboard({user}){
+  const [secret]=useSecret();
+  const [roster,setRoster]=useState(null);
+  const [nbQuiz,setNbQuiz]=useState(null);
+  useEffect(()=>{
+    let off=false;
+    (async()=>{
+      const [r,q]=await Promise.all([supabase.rpc("host_roster_list",{p_secret:secret.trim()}),supabase.rpc("host_quiz_list",{p_secret:secret.trim()})]);
+      if(off)return;
+      setRoster(r.data||[]);setNbQuiz(q.data?q.data.length:0);
+    })();
+    return()=>{off=true;};
+  },[secret]);
+  const list=roster||[];
+  const byClasse=Object.keys(CLASS_META).map(k=>[k,list.filter(x=>x.classe===k).length]);
+  const top=[...list].sort((a,b)=>(b.xp||0)-(a.xp||0)).filter(x=>(x.xp||0)>0).slice(0,3);
   return <div>
     <PageHeader icon="🏠" title="Tableau de bord" subtitle={`Bienvenue, ${user.name}`}/>
     <div className="stats">
-      {[["3","#0e7490","Classes actives"],["47","#15803d","Élèves connectés"],["12","#8c2f39","Quiz créés"]].map(([v,col,label])=>(
-        <Card key={label} className="stat"><div className="stat-val" style={{color:col}}>{v}</div><div className="overline stat-label">{label}</div></Card>
+      {[[byClasse.filter(([,n])=>n>0).length,"#0e7490","Classes avec élèves"],[list.length,"#15803d","Élèves dans la liste"],[nbQuiz??"…","#8c2f39","Quiz enregistrés"]].map(([v,col,label])=>(
+        <Card key={label} className="stat"><div className="stat-val" style={{color:col}}>{roster===null?"…":v}</div><div className="overline stat-label">{label}</div></Card>
       ))}
     </div>
     <div className="grid-auto" style={{"--min":"280px"}}>
       <Card>
-        <SectionTitle>📈 Progression par classe</SectionTitle>
-        {[["🏛️ Seconde","68","#0e7490"],["🏛️ 1ère TBAA","61","#6d28d9"],["🏛️ Terminale TBAA","75","#a16207"]].map(([label,val,col])=>(
-          <div key={label} style={{marginBottom:"0.9rem"}}>
-            <div style={{display:"flex",justifyContent:"space-between",gap:"0.75rem",fontSize:"0.84rem",marginBottom:"0.2rem"}}><span>{label}</span><span className="num" style={{color:ink(col),fontWeight:700}}>{val}%</span></div>
-            <Progress value={parseInt(val)} color={col} label={`Progression ${label}`}/>
-          </div>
+        <SectionTitle>👥 Élèves par classe</SectionTitle>
+        {byClasse.map(([k,n])=>(
+          <div key={k} className="score-row"><span className="score-name">{CLASS_META[k].icon} {CLASS_META[k].title}</span><span className="score-pts num">{n}</span></div>
         ))}
+        {roster!==null&&list.length===0&&<p className="hint">Ajoute tes élèves dans « Élèves &amp; codes » : rien n'est affiché tant que la liste est vide.</p>}
       </Card>
       <Card>
         <SectionTitle>⭐ Top XP élèves</SectionTitle>
-        {sorted.map((st,i)=>{
-          const {current:lvl}=getLevelInfo(st.xp);
-          return <div key={st.name} className="rank-row">
+        {top.length===0&&<p className="hint">Aucun XP gagné pour le moment.</p>}
+        {top.map((st,i)=>(
+          <div key={st.id} className="rank-row">
             <div className="rank-pos">{i===0?"🥇":i===1?"🥈":"🥉"}</div>
-            <Avatar name={st.name} sm/>
-            <div className="rank-who"><div className="rank-name">{st.name}</div><XPBadge xp={st.xp}/></div>
+            <Avatar name={st.nom} sm/>
+            <div className="rank-who"><div className="rank-name">{st.nom}</div><XPBadge xp={st.xp}/></div>
             <div className="rank-xp num">{st.xp}</div>
-          </div>;
-        })}
+          </div>
+        ))}
       </Card>
     </div>
   </div>;
 }
 
 // ── CLASSES ───────────────────────────────────────────────────
-function Classes(){
+function Classes({user}){
+  return user.role==="prof"?<ClassesProf/>:<ClassesEleve user={user}/>;
+}
+
+// Élève : sa classe uniquement (la base ne renvoie que celle-là)
+function ClassesEleve({user}){
+  const seqs=useMyProgression();
+  const m=CLASS_META[user.classe];
+  if(!m) return <div><PageHeader icon="📚" title="Ma classe" subtitle="Progression annuelle"/><div className="banner" data-tone="neutral" role="status">Ta classe est déterminée par ton code personnel. Demande-le à ton prof : sans lui, aucune progression n'est affichée.</div></div>;
+  return <div>
+    <PageHeader icon={m.icon} title={m.title} subtitle="Progression annuelle"/>
+    <SequenceList seqs={seqs} color={m.color}/>
+  </div>;
+}
+
+// Professeur : toutes ses classes, avec modification
+function ClassesProf(){
+  const [secret]=useSecret();
+  const [all,setAll]=useState(null);
   const [selected,setSelected]=useState(null);
-  const [open,setOpen]=useState(null);
-  // Liste ↔ détail : on repart du haut de la page
+  const [editing,setEditing]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState("");
+  const load=useCallback(async()=>{
+    const {data,error:e}=await supabase.rpc("host_progression_all",{p_secret:secret.trim()});
+    if(e){setError(e.message);setAll({});}else setAll(data||{});
+  },[secret]);
+  useEffect(()=>{const t=setTimeout(load,0);return()=>clearTimeout(t);},[load]);
   useEffect(()=>{window.scrollTo(0,0);},[selected]);
-  const meta={
-    seconde:{label:"Tronc commun",title:"Seconde",sub:"Seconde famille des métiers du bâtiment",icon:"🏛️",color:"#0e7490"},
-    premiere:{label:"Bac Pro",title:"1ère TBAA",sub:"Technicien du Bâtiment — Option Assistant en Architecture",icon:"📐",color:"#6d28d9"},
-    terminale:{label:"Bac Pro",title:"Terminale TBAA",sub:"Technicien du Bâtiment — Option Assistant en Architecture",icon:"🏗️",color:"#a16207"},
+  const save=async(seqs)=>{
+    setSaving(true);setError("");
+    const {error:e}=await supabase.rpc("host_progression_save",{p_secret:secret.trim(),p_classe:selected,p_sequences:seqs});
+    setSaving(false);
+    if(e){setError(e.message);return;}
+    setEditing(false);load();
   };
+  if(all===null) return <Card><div role="status" style={{textAlign:"center",color:"#5b6472",padding:"2rem"}}>⏳ Chargement…</div></Card>;
   if(selected){
-    const m=meta[selected];const seqs=SEQUENCES[selected];
+    const m=CLASS_META[selected];const seqs=all[selected]||[];
     return <div>
-      <PageHeader small icon={m.icon} title={m.title} subtitle="Progression annuelle" back={<Btn onClick={()=>{setSelected(null);setOpen(null)}} variant="secondary" sm>← Retour</Btn>}/>
-      {seqs.map((seq,i)=>(
-        <div key={i} className="acc">
-          <button type="button" className="acc-head" aria-expanded={open===i} onClick={()=>setOpen(open===i?null:i)}>
-            <span className="acc-num num" style={{color:ink(m.color)}}>{seq.num}</span>
-            <span className="acc-text"><span className="acc-title">{seq.title}</span><span className="acc-meta">📅 {seq.periode} · {seq.semaines}</span></span>
-            <span className="acc-chevron" aria-hidden="true">▶</span>
-          </button>
-          {open===i&&<div className="acc-body">
-            {seq.resources.map((r,j)=>(
-              <div key={j} className="res">
-                <span className="res-icon" aria-hidden="true">{r.icon}</span>
-                <span className="res-name">{r.name}</span>
-                <span className="badge" style={tone(r.s==="ok"?"#15803d":r.s==="wip"?"#8c2f39":"#5b6472")}>{r.s==="ok"?"Disponible":r.s==="wip"?"En cours":"Bientôt"}</span>
-              </div>
-            ))}
-          </div>}
-        </div>
-      ))}
+      <PageHeader small icon={m.icon} title={m.title} subtitle="Progression annuelle" back={<Btn onClick={()=>{setSelected(null);setEditing(false);}} variant="secondary" sm>← Retour</Btn>}>
+        {!editing&&<Btn sm onClick={()=>{setEditing(true);setError("");}}>✏️ Modifier</Btn>}
+      </PageHeader>
+      {editing
+        ?<ProgressionEditor initial={seqs} saving={saving} error={error} onSave={save} onCancel={()=>setEditing(false)}/>
+        :<><SequenceList seqs={seqs} color={m.color}/>{error&&<div className="alert" role="alert">{error}</div>}</>}
     </div>;
   }
   return <div>
     <PageHeader icon="📚" title="Mes Classes" subtitle="Progressions pédagogiques annuelles"/>
+    {error&&<div className="alert" role="alert">{error}</div>}
     <div className="grid-auto" style={{"--min":"220px",gap:"1.2rem"}}>
-      {Object.entries(meta).map(([k,m])=>(
+      {Object.entries(CLASS_META).map(([k,m])=>(
         <div key={k} onClick={()=>setSelected(k)} className="class-card card-accent" style={{"--accent":m.color}}>
           <div className="class-card-head">
             <Badge type={k}>{m.label}</Badge>
@@ -546,7 +557,7 @@ function Classes(){
             <div className="page-sub">{m.sub}</div>
           </div>
           <div className="class-card-foot">
-            <div className="hint" style={{marginBottom:"0.8rem"}}>{SEQUENCES[k].length} séquence{SEQUENCES[k].length>1?"s":""}</div>
+            <div className="hint" style={{marginBottom:"0.8rem"}}>{(all[k]||[]).length} séquence{(all[k]||[]).length>1?"s":""}</div>
             <Btn style={{width:"100%"}}>Voir la progression →</Btn>
           </div>
         </div>
@@ -555,55 +566,129 @@ function Classes(){
   </div>;
 }
 
+// ── Tentatives (partie jouée par un élève) : même tableau côté élève et côté prof ──
+const fmtDate=d=>d?new Date(d).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
+const KIND_LABEL={qcm:"QCM",tir:"Tir à la corde"};
+function AttemptsTable({rows,showStudent}){
+  const headers=["Activité","Date",...(showStudent?["Élève","Classe"]:[]),"Bonnes réponses","Score","État"];
+  return <div className="table-wrap" tabIndex={0} role="region" aria-label="Tentatives">
+    <table className="table">
+      <thead><tr>{headers.map(h=><th key={h} scope="col" className={h==="Score"?"r":undefined}>{h}</th>)}</tr></thead>
+      <tbody>
+        {rows.map((r,i)=><tr key={`${r.game_id}-${r.roster_id||r.nom}-${i}`}>
+          <td className="cell-name" title={r.titre}>{r.titre} <span className="hint">· {KIND_LABEL[r.kind]||r.kind}</span></td>
+          <td>{fmtDate(r.created_at)}</td>
+          {showStudent&&<td>{r.nom}</td>}
+          {showStudent&&<td>{CLASS_META[r.classe]?CLASS_META[r.classe].title:(r.classe||"Ouvert à tous")}</td>}
+          <td className="num">{r.kind==="tir"?`${r.bonnes} / ${r.repondues}`:`${r.bonnes} / ${r.total}`}</td>
+          <td className="r num" style={{fontWeight:700}}>{r.points}</td>
+          <td>{r.terminee?"Terminée":"Non terminée"}</td>
+        </tr>)}
+        {rows.length===0&&<tr><td colSpan={headers.length} style={{textAlign:"center",color:"#5b6472",padding:"1.5rem 0.8rem",whiteSpace:"normal"}}>Pas encore de résultat.</td></tr>}
+      </tbody>
+    </table>
+  </div>;
+}
+
+// Espace élève : rejoindre une partie avec un code PIN (ordinateur ou téléphone), sans QR code
+function RejoindrePartie(){
+  const [pin,setPin]=useState("");
+  const clean=pin.replace(/\D/g,"").slice(0,6);
+  const go=e=>{e.preventDefault();if(clean.length===6)window.location.href=studentJoinUrl(clean,window.location.origin);};
+  return <div>
+    <PageHeader icon="🎮" title="Rejoindre une partie" subtitle="Avec le code à 6 chiffres affiché par ton prof"/>
+    <Card>
+      <form onSubmit={go} className="join-pin-form">
+        <label htmlFor="pin-partie" className="overline">Code de la partie (PIN)</label>
+        <input id="pin-partie" className="input" inputMode="numeric" autoComplete="off" placeholder="123456" value={clean} onChange={e=>setPin(e.target.value)} style={{fontSize:"1.6rem",letterSpacing:"0.25em",textAlign:"center",maxWidth:"14rem"}}/>
+        <div style={{marginTop:"0.8rem"}}><button type="submit" className="btn btn-primary btn-lg" disabled={clean.length!==6}>Rejoindre →</button></div>
+      </form>
+      <p className="hint" style={{marginTop:"1rem"}}>Tu peux aussi ouvrir le lien donné par ton prof (ENT) ou scanner son QR code : le PIN est alors déjà rempli. Ton code personnel te rattache à ta classe ; le PIN seul ne donne pas accès aux parties d'une autre classe.</p>
+    </Card>
+  </div>;
+}
+
+// Espace élève : ses propres tentatives et son XP (jamais celles des autres)
+function MesResultats({user}){
+  const [rows,setRows]=useState(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let off=false;
+    supabase.rpc("mes_resultats").then(({data,error:e})=>{
+      if(off)return;
+      if(e)setError("Impossible de charger tes résultats.");
+      setRows(data||[]);
+    });
+    return()=>{off=true;};
+  },[]);
+  return <div>
+    <PageHeader icon="📈" title="Mes résultats" subtitle="Tes parties et ton XP"/>
+    {error&&<div className="alert" role="alert">{error}</div>}
+    {!user.roster&&<div className="banner" data-tone="neutral" role="status">Sans code personnel, tes parties ne peuvent pas être rattachées à ton nom : saisis ton code personnel à la connexion pour retrouver tes résultats.</div>}
+    <Card style={{marginBottom:"1.2rem"}}>
+      <SectionTitle>🎮 Mes parties</SectionTitle>
+      {rows===null?<p className="hint">⏳ Chargement…</p>:<AttemptsTable rows={rows}/>}
+    </Card>
+    <XPPage user={user} embedded/>
+  </div>;
+}
+
 // ── NOTES ─────────────────────────────────────────────────────
 function Notes(){
   const [filter,setFilter]=useState("all");
-  const [dbProfiles,setDbProfiles]=useState([]);
+  const [students,setStudents]=useState([]);
   const [loading,setLoading]=useState(true);
-
+  const [error,setError]=useState("");
   const [secret]=useSecret();
+  const [view,setView]=useState("eleves");
+  const [attempts,setAttempts]=useState(null);
   useEffect(()=>{
-    const loadProfiles=async()=>{
-      const {data}=await supabase.rpc("host_roster_list",{p_secret:secret.trim()});
-      if(data&&data.length>0) setDbProfiles([...data].sort((a,b)=>(b.xp||0)-(a.xp||0)));
+    let off=false;
+    supabase.rpc("host_roster_list",{p_secret:secret.trim()}).then(({data,error:e})=>{
+      if(off)return;
+      if(e)setError(e.message);
+      else setStudents([...(data||[])].sort((a,b)=>(b.xp||0)-(a.xp||0)));
       setLoading(false);
-    };
-    loadProfiles();
+    });
+    supabase.rpc("host_attempts",{p_secret:secret.trim()}).then(({data,error:e})=>{
+      if(off)return;
+      if(e)setError(e.message);else setAttempts(data||[]);
+    });
+    return()=>{off=true;};
   },[secret]);
-
-  const students=dbProfiles.length>0?dbProfiles:STUDENTS;
-  const filtered=filter==="all"?students:students.filter(st=>(st.classe||"").startsWith(filter));
-  const headers=["Élève","Classe","XP","Niveau",dbProfiles.length===0?"Seq 1":"",dbProfiles.length===0?"Moyenne":""].filter(Boolean);
+  const filtered=filter==="all"?students:students.filter(st=>st.classe===filter);
+  const headers=["Élève","Classe","XP","Niveau"];
 
   return <div>
-    <PageHeader icon="📊" title="Notes & Suivi" subtitle={dbProfiles.length>0?`${dbProfiles.length} élèves de la liste de classe`:"Données de démonstration"}/>
+    <PageHeader icon="📊" title="Notes & Suivi" subtitle={students.length>0?`${students.length} élèves de la liste de classe`:"Liste de classe vide"}/>
     <div className="chip-row" role="group" aria-label="Filtrer par classe" style={{marginBottom:"1.2rem"}}>
       {[["all","Tous","#8c2f39"],["seconde","🏛️ Seconde","#0e7490"],["premiere","📐 1ère TBAA","#6d28d9"],["terminale","🏗️ Terminale TBAA","#a16207"]].map(([f,label,col])=>(
         <Chip key={f} active={filter===f} color={col} onClick={()=>setFilter(f)}>{label}</Chip>
       ))}
     </div>
-    {loading?<Card><div role="status" style={{textAlign:"center",color:"#5b6472",padding:"2rem"}}>⏳ Chargement des élèves...</div></Card>:(
+    <div className="chip-row" role="group" aria-label="Type de suivi" style={{marginBottom:"1rem"}}>
+      <Chip active={view==="eleves"} color="#8c2f39" onClick={()=>setView("eleves")}>Suivi XP des élèves</Chip>
+      <Chip active={view==="tentatives"} color="#8c2f39" onClick={()=>setView("tentatives")}>Tentatives (parties jouées)</Chip>
+    </div>
+    {error&&<div className="alert" role="alert">{error}</div>}
+    {view==="tentatives"?<Card>
+      <p className="hint">Une ligne par élève et par partie. Le score vient de la partie ; l'XP est cumulé sur la fiche de l'élève (onglet « Suivi XP des élèves ») et n'est pas rattaché à une tentative. Pas de note sur 20 : aucune n'est enregistrée.</p>
+      {attempts===null?<p className="hint">⏳ Chargement…</p>:<AttemptsTable rows={filter==="all"?attempts:attempts.filter(a=>a.classe===filter)} showStudent/>}
+      {attempts&&attempts.some(a=>!a.terminee)&&<p className="hint">« Non terminée » : la partie n'a pas été menée au bout ou l'élève n'a pas répondu à toutes les questions.</p>}
+    </Card>:loading?<Card><div role="status" style={{textAlign:"center",color:"#5b6472",padding:"2rem"}}>⏳ Chargement des élèves...</div></Card>:(
       <Card>
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Tableau des notes et du suivi">
           <table className="table">
-            <thead>
-              <tr>{headers.map(h=>(
-                <th key={h} scope="col" className={h==="XP"?"r":undefined}>{h}</th>
-              ))}</tr>
-            </thead>
+            <thead><tr>{headers.map(h=>(<th key={h} scope="col" className={h==="XP"?"r":undefined}>{h}</th>))}</tr></thead>
             <tbody>
-              {filtered.map((st,i)=>{
+              {filtered.map(st=>{
                 const xp=st.xp||0;
                 const {current}=getLevelInfo(xp);
-                return <tr key={st.name||st.nom||i}>
-                  <td className="cell-name" title={st.nom||st.name}>{st.nom||st.name}</td>
-                  <td>{
-                    {seconde:"🏛️ Seconde",premiere:"📐 1ère TBAA",terminale:"🏗️ Terminale TBAA"}[st.classe]||st.classe
-                  }</td>
+                return <tr key={st.id}>
+                  <td className="cell-name" title={st.nom}>{st.nom}</td>
+                  <td>{CLASS_META[st.classe]?`${CLASS_META[st.classe].icon} ${CLASS_META[st.classe].title}`:st.classe}</td>
                   <td className="r num" style={{color:"#854d0e",fontWeight:700}}>{xp}</td>
                   <td><span style={{color:ink(current.color),fontWeight:700}}>{current.icon} {current.name}</span></td>
-                  {st.s1!==undefined&&<td><NotePill val={st.s1}/></td>}
-                  {st.avg!==undefined&&<td><NotePill val={st.avg}/></td>}
                 </tr>;
               })}
               {filtered.length===0&&<tr><td colSpan={headers.length} style={{textAlign:"center",color:"#5b6472",padding:"1.5rem 0.8rem",whiteSpace:"normal"}}>Aucun élève dans cette classe pour le moment.</td></tr>}
@@ -615,10 +700,50 @@ function Notes(){
   </div>;
 }
 
+// ── Bibliothèque de quiz : recherche, filtre de classe, doublons signalés, archivage réversible ──
+const normTitle=t=>(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+function QuizList({lib,extras,actions,emptyHint}){
+  const [q,setQ]=useState("");
+  const [cl,setCl]=useState("all");
+  const [showArch,setShowArch]=useState(false);
+  const saved=lib.items||[];
+  const active=saved.filter(x=>!x.archived);
+  const nbArch=saved.length-active.length;
+  const dup={};
+  active.forEach(x=>{const k=normTitle(x.title);dup[k]=(dup[k]||0)+1;});
+  const match=x=>(cl==="all"||x.filiere===cl)&&(!q.trim()||normTitle(`${x.title} ${x.theme||""}`).includes(normTitle(q)));
+  const shown=(showArch?saved:active).filter(match);
+  const ex=(extras||[]).filter(match);
+  const row=(x,example)=>(
+    <Card key={x.id} className="quiz-row">
+      <div className="quiz-row-text">
+        <div className="quiz-row-title">{x.title}{x.archived&&<span className="hint"> · archivé</span>}</div>
+        <div className="quiz-row-meta"><Badge type={x.filiere}>{x.filiere==="seconde"?"🏛️ Seconde":x.filiere==="premiere"?"📐 1ère TBAA":"🏗️ Terminale TBAA"}</Badge><span>{x.questions.length} question{x.questions.length>1?"s":""}</span>{example&&<span className="hint">· exemple intégré, non enregistré</span>}{!example&&!x.archived&&dup[normTitle(x.title)]>1&&<span className="hint" style={{color:"#a16207"}}>⚠ même titre que {dup[normTitle(x.title)]-1} autre{dup[normTitle(x.title)]>2?"s":""} : compare avant d'archiver</span>}</div>
+      </div>
+      <div className="btn-row">
+        {actions(x)}
+        {x.saved&&<Btn sm variant="secondary" onClick={async()=>{try{if(x.archived||window.confirm(`Archiver « ${x.title} » ? Il sera masqué mais pas supprimé (réversible).`))await lib.archive(x.id,!x.archived);}catch{window.alert("Archivage impossible.");}}} aria-label={`${x.archived?"Restaurer":"Archiver"} ${x.title}`}>{x.archived?"↩ Restaurer":"🗄 Archiver"}</Btn>}
+      </div>
+    </Card>
+  );
+  return <div>
+    <div className="card" style={{marginBottom:"0.8rem"}}>
+      <input className="input" type="search" placeholder="Rechercher un titre ou un thème" aria-label="Rechercher un quiz" value={q} onChange={e=>setQ(e.target.value)}/>
+      <div className="chip-row" role="group" aria-label="Filtrer par classe" style={{marginTop:"0.6rem"}}>
+        {[["all","Toutes"],["seconde","🏛️ Seconde"],["premiere","📐 1ère TBAA"],["terminale","🏗️ Terminale TBAA"]].map(([f,l])=><Chip key={f} active={cl===f} color="#8c2f39" onClick={()=>setCl(f)}>{l}</Chip>)}
+      </div>
+      <p className="hint" style={{marginTop:"0.5rem"}}>{lib.ready?`${shown.length} quiz affiché${shown.length>1?"s":""} sur ${saved.length} enregistré${saved.length>1?"s":""} dans ta bibliothèque`:"Connecte ta bibliothèque pour voir tes quiz enregistrés"}{(extras||[]).length>0?` · + ${(extras||[]).length} exemple${(extras||[]).length>1?"s":""} intégré${(extras||[]).length>1?"s":""} (non enregistré${(extras||[]).length>1?"s":""})`:""}.{nbArch>0&&<> <button type="button" className="link-btn" onClick={()=>setShowArch(v=>!v)}>{showArch?"Masquer":"Afficher"} les {nbArch} archivé{nbArch>1?"s":""}</button></>}</p>
+    </div>
+    {shown.map(x=>row(x,false))}
+    {ex.length>0&&<><div className="overline" style={{margin:"0.8rem 0 0.4rem"}}>Exemples intégrés à l'application</div>{ex.map(x=>row(x,true))}</>}
+    {lib.ready&&saved.length===0&&emptyHint&&<p className="hint">{emptyHint}</p>}
+  </div>;
+}
+
 // ── KAHOOT ────────────────────────────────────────────────────
 function Kahoot({onAddXP}){
   const [mode,setMode]=useState("menu");
-  const [quizzes,setQuizzes]=useState([SAMPLE_QUIZ,QUIZ_PREMIERE_PLANS]);
+  const [quizzes,setQuizzes]=useState([]);
   const [playing,setPlaying]=useState(null);
   const [qIdx,setQIdx]=useState(0);
   const [chosen,setChosen]=useState(null);
@@ -637,6 +762,7 @@ function Kahoot({onAddXP}){
   const [iaNb,setIaNb]=useState(5);
   const [courseText,setCourseText]=useState("");
   const [generated,setGenerated]=useState([]);
+  const [genError,setGenError]=useState("");
   const [loading,setLoading]=useState(false);
   const [combo,setCombo]=useState(0);
   const [liveQuiz,setLiveQuiz]=useState(null);
@@ -647,7 +773,7 @@ function Kahoot({onAddXP}){
   useEffect(()=>{window.scrollTo(0,0);},[mode,qIdx]);
 
   const startQuiz=(quiz)=>{
-    const initScores={};STUDENTS.forEach(st=>{initScores[st.name]=0;});
+    const initScores={"Moi":0};
     setPlaying(quiz);setQIdx(0);setChosen(null);setMine(null);setScores(initScores);setTimer(quiz.questions[0]?.time||30);setMode("play");setCombo(0);
   };
 
@@ -663,10 +789,10 @@ function Kahoot({onAddXP}){
     const q=playing.questions[qIdx];
     if(isCorrectSolo(q,payload)){
       const newCombo=combo+1;setCombo(newCombo);
-      onAddXP(XP_GAINS.kahoot_correct,"Kahoot — bonne réponse");
+      onAddXP(XP_GAINS.kahoot_correct,"QCM — bonne réponse");
       if(newCombo===3)onAddXP(XP_GAINS.combo_3,"🔥 Combo x3 !");
       if(newCombo===5)onAddXP(XP_GAINS.combo_5,"⚡ Combo x5 !");
-      setScores(prev=>{const next={...prev};STUDENTS.forEach(st=>{if(Math.random()>0.4)next[st.name]=(next[st.name]||0)+Math.floor(Math.random()*600+200);});return next;});
+      setScores(prev=>({...prev,Moi:(prev.Moi||0)+500+Math.max(0,timer)*20}));
     }else{setCombo(0);}
   };
 
@@ -677,20 +803,24 @@ function Kahoot({onAddXP}){
   };
 
   const generateQuestions=async(text,fromCourse=false)=>{
-    setLoading(true);
+    setLoading(true);setGenError("");setGenerated([]);
     try{
       const filiereName={seconde:"assistant en architecture, niveau seconde",premiere:"assistant en architecture, niveau première bac pro",terminale:"assistant en architecture, niveau terminale bac pro"}[iaFiliere];
       const prompt=fromCourse
         ?`À partir de ce cours de lycée professionnel, génère 8 questions QCM. Réponds UNIQUEMENT en JSON valide:\n{"questions":[{"q":"?","answers":["r1","r2","r3","r4"],"correct":0,"time":20}]}\n\nCours:\n${text.slice(0,2000)}`
         :`Tu es professeur en ${filiereName}. Génère ${iaNb} questions QCM sur: "${text}". Réponds UNIQUEMENT en JSON valide:\n{"questions":[{"q":"?","answers":["r1","r2","r3","r4"],"correct":0,"time":20}]}`;
       const resp=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,messages:[{role:"user",content:prompt}]})});
+      if(!resp.ok)throw new Error("service");
       const data=await resp.json();
       const raw=data.content.map(c=>c.text||"").join("");
       const parsed=JSON.parse(raw.replace(/```json|```/g,"").trim());
-      setGenerated(parsed.questions||[]);
-    }catch(e){
-      const fallback=TOW_QS[iaFiliere]||TOW_QS.terminale;
-      setGenerated(fallback.slice(0,fromCourse?6:iaNb).map(q=>({q:q.q,answers:[q.a,"Mauvaise réponse B","Mauvaise réponse C","Mauvaise réponse D"],correct:0,time:20})));
+      const ok=(parsed.questions||[]).filter(x=>x&&x.q&&Array.isArray(x.answers)&&x.answers.length===4&&x.answers.every(a=>String(a).trim())&&Number.isInteger(x.correct)&&x.correct>=0&&x.correct<=3);
+      if(!ok.length)throw new Error("vide");
+      setGenerated(ok.map(x=>({...x,time:x.time||20})));
+    }catch{
+      // Aucune question de secours : on ne fabrique jamais de faux QCM
+      setGenerated([]);
+      setGenError("La génération par IA n'est pas disponible pour le moment (service injoignable ou réponse inexploitable). Aucune question n'a été créée. Saisis tes questions à la main ou importe un fichier JSON.");
     }
     setLoading(false);
   };
@@ -708,6 +838,7 @@ function Kahoot({onAddXP}){
         {combo>=2&&<span className="badge" style={tone("#8c2f39")}>🔥 Combo x{combo}</span>}
         <span className="page-meta num">Question {qIdx+1}/{playing.questions.length}</span>
       </PageHeader>
+      <Callout>Entraînement individuel : aucun XP ajouté à la progression.</Callout>
       <div className="card card-accent kh-question">
         <h2 className="kh-q">{q.q}</h2>
         <div className="kh-timer" role="timer" aria-label={`${timer} secondes restantes`} style={{color:timerColor}}>{timer}<small>s</small></div>
@@ -716,7 +847,7 @@ function Kahoot({onAddXP}){
       <QuestionView key={qIdx} q={q} locked={chosen!==null} onAnswer={resolve} reveal={chosen!==null?{spec:answerSpec(q),mine}:null}/>
       {chosen!==null&&<>
         <div className="banner" data-tone={chosen!==-1&&isCorrectSolo(q,mine)?"ok":"ko"} role="status">
-          {chosen!==-1&&isCorrectSolo(q,mine)?`✅ Correct ! +${XP_GAINS.kahoot_correct} XP`:(chosen===-1?"⏱️ Temps écoulé":"❌ Incorrect")}
+          {chosen!==-1&&isCorrectSolo(q,mine)?"✅ Correct !":(chosen===-1?"⏱️ Temps écoulé":"❌ Incorrect")}
         </div>
         <Card style={{marginBottom:"1rem"}}>
           <div className="overline" style={{marginBottom:"0.3rem"}}>🏆 Scores</div>
@@ -738,7 +869,7 @@ function Kahoot({onAddXP}){
     return <div className="result">
       <div className="result-emoji" aria-hidden="true">🏆</div>
       <h1 className="page-title" style={{marginBottom:"1rem"}}>Quiz terminé !</h1>
-      <Callout style={{textAlign:"center",fontSize:"0.95rem",marginBottom:"1.5rem"}}>⭐ +{XP_GAINS.kahoot_win} XP bonus !</Callout>
+      <Callout style={{textAlign:"center",fontSize:"0.95rem",marginBottom:"1.5rem"}}>Entraînement terminé : aucun XP ajouté aux comptes élèves.</Callout>
       <Card style={{textAlign:"left",marginBottom:"1.5rem"}}>
         <SectionTitle>Classement final</SectionTitle>
         {sorted.map(([name,pts],i)=>(
@@ -830,6 +961,7 @@ function Kahoot({onAddXP}){
           {loading?"⏳ Génération...":"🤖 Générer les questions"}
         </Btn>
       </div>
+      {genError&&<div className="alert" role="alert">{genError}</div>}
       {generated.length>0&&<>
         {generated.map((q,i)=>(
           <Card key={i} style={{marginBottom:"0.6rem"}}>
@@ -866,6 +998,7 @@ function Kahoot({onAddXP}){
           </Btn>
         </div>
       </div>
+      {genError&&<div className="alert" role="alert">{genError}</div>}
       {generated.length>0&&<>
         <div role="status" style={{margin:"1rem 0 0.5rem",fontWeight:700}}>✅ {generated.length} questions générées</div>
         {generated.map((q,i)=>(
@@ -885,7 +1018,7 @@ function Kahoot({onAddXP}){
   }
 
   return <div>
-    <PageHeader icon="🎮" title="Kahoot" subtitle="Créez et lancez des quiz interactifs"/>
+    <PageHeader icon="🎮" title="QCM" subtitle="Créez et lancez des quiz interactifs"/>
     <Callout>⭐ +{XP_GAINS.kahoot_correct} XP par bonne réponse · +{XP_GAINS.kahoot_win} XP à la fin · Bonus combo !</Callout>
     <div className="grid-auto" style={{"--min":"200px",marginBottom:"2rem"}}>
       {[["✏️","Manuel","Questions, plans, 3D","manual","#8c2f39"],["📥","Import ChatGPT","Colle le JSON de tes QCM","import","#0e7490"],["🤖","IA","L'IA génère les questions","ia","#6d28d9"],["📄","Depuis cours","Collez votre cours","pdf","#15803d"]].map(([icon,title,sub,m,col])=>(
@@ -898,20 +1031,12 @@ function Kahoot({onAddXP}){
     </div>
     {!lib.ready&&<LibraryLogin lib={lib}/>}
     <SectionTitle action={<Btn onClick={()=>{setEditingId(null);setManualQs([emptyQuestion()]);setQuizTitle("");setQuizTheme("");setSaveMsg("");setMode("manual");}} sm>+ Nouveau</Btn>}>📋 Quiz sauvegardés</SectionTitle>
-    {[...(lib.items||[]),...quizzes.filter(x=>!(lib.items||[]).some(y=>y.id===x.id))].map(q=>(
-      <Card key={q.id} className="quiz-row">
-        <div className="quiz-row-text">
-          <div className="quiz-row-title">{q.title}</div>
-          <div className="quiz-row-meta"><Badge type={q.filiere}>{q.filiere==="seconde"?"🏛️ Seconde":q.filiere==="premiere"?"📐 1ère TBAA":"🏗️ Terminale TBAA"}</Badge><span>{q.questions.length} question{q.questions.length>1?"s":""}</span></div>
-        </div>
-        <div className="btn-row">
-          <Btn onClick={()=>setLiveQuiz(q)} sm color="#a16207">📡 Live</Btn>
-          <Btn onClick={()=>startQuiz(q)} sm variant="secondary">▶ Solo</Btn>
-          <Btn onClick={()=>{setQuizTitle(q.title);setQuizFiliere(q.filiere||"terminale");setQuizTheme(q.theme||"");setManualQs(q.questions.map(x=>({...emptyQuestion(x.type||"qcm"),...x})));setEditingId(q.saved?q.id:null);setSaveMsg("");setMode("manual");}} sm variant="secondary" aria-label={`Modifier ${q.title}`}>✏️</Btn>
-          {q.saved&&<Btn onClick={()=>{if(window.confirm(`Supprimer « ${q.title} » ?`))lib.remove(q.id);}} sm variant="secondary" aria-label={`Supprimer ${q.title}`}>🗑</Btn>}
-        </div>
-      </Card>
-    ))}
+    <QuizList lib={lib} extras={quizzes.filter(x=>!(lib.items||[]).some(y=>y.id===x.id))} emptyHint="Aucun quiz enregistré pour l'instant." actions={q=>(<>
+      <Btn onClick={()=>setLiveQuiz(q)} sm color="#a16207">📡 En direct</Btn>
+      <Btn onClick={()=>startQuiz(q)} sm variant="secondary">▶ Individuel</Btn>
+      <Btn onClick={()=>{setQuizTitle(q.title);setQuizFiliere(q.filiere||"terminale");setQuizTheme(q.theme||"");setManualQs(q.questions.map(x=>({...emptyQuestion(x.type||"qcm"),...x})));setEditingId(q.saved?q.id:null);setSaveMsg("");setMode("manual");}} sm variant="secondary" aria-label={`Modifier ${q.title}`}>✏️</Btn>
+      {q.saved&&<Btn onClick={()=>{if(window.confirm(`Supprimer définitivement « ${q.title} » ? (préfère Archiver pour pouvoir restaurer)`))lib.remove(q.id);}} sm variant="secondary" aria-label={`Supprimer ${q.title}`}>🗑</Btn>}
+    </>)}/>
   </div>;
 }
 
@@ -923,7 +1048,7 @@ function TugOfWar({onAddXP}){
   const [teamA,setTeamA]=useState("Équipe Bleue");
   const [teamB,setTeamB]=useState("Équipe Rouge");
   const [filiere,setFiliere]=useState("terminale");
-  const [questions,setQuestions]=useState(TOW_QS.terminale.map(q=>({...q})));
+  const [questions,setQuestions]=useState(blankTow);
   const [qIdx,setQIdx]=useState(0);
   const [scoreA,setScoreA]=useState(0);
   const [scoreB,setScoreB]=useState(0);
@@ -937,7 +1062,7 @@ function TugOfWar({onAddXP}){
 
   const addQ=()=>setQuestions(p=>[...p,{q:"",a:""}]);
   const updQ=(i,field,val)=>setQuestions(p=>p.map((q,qi)=>qi===i?{...q,[field]:val}:q));
-  const loadFiliere=(f)=>{setFiliere(f);setQuestions(TOW_QS[f].map(q=>({...q})));};
+  const loadFiliere=(f)=>{setFiliere(f);setQuestions(blankTow());};
 
   const start=()=>{
     const valid=questions.filter(q=>q.q.trim()&&q.a.trim());
@@ -951,7 +1076,7 @@ function TugOfWar({onAddXP}){
     const correct=q.a.toLowerCase();
     const ok=ans===correct||ans.includes(correct)||correct.includes(ans);
     if(ok){
-      onAddXP(XP_GAINS.tug_correct,"Tug of War — bonne réponse");
+      onAddXP(XP_GAINS.tug_correct,"Tir à la corde — bonne réponse");
       if(team==="a"){setScoreA(sc=>sc+1);setRopePos(p=>Math.max(10,p-15));setResult({winner:teamA,answer:q.a});}
       else{setScoreB(sc=>sc+1);setRopePos(p=>Math.min(90,p+15));setResult({winner:teamB,answer:q.a});}
     }else{setResult({winner:null,answer:q.a});}
@@ -967,18 +1092,18 @@ function TugOfWar({onAddXP}){
 
   if(phase==="end"){
     const winner=scoreA===scoreB?null:scoreA>scoreB?teamA:teamB;
-    if(winner)onAddXP(XP_GAINS.tug_win,"🏆 Tug of War — victoire !");
+    if(winner)onAddXP(XP_GAINS.tug_win,"🏆 Tir à la corde — victoire !");
     return <div className="result">
       <div className="result-emoji" aria-hidden="true">🎉</div>
       <h1 className="page-title">Fin du match !</h1>
       <div className="result-winner">{scoreA===scoreB?"🤝 Égalité !":scoreA>scoreB?`🏆 ${teamA}`:`🏆 ${teamB}`}</div>
-      {winner&&<Callout style={{textAlign:"center",marginBottom:0}}>⭐ +{XP_GAINS.tug_win} XP pour la victoire !</Callout>}
+      <Callout style={{textAlign:"center",marginBottom:0}}>Mode sur un seul écran : aucun XP ajouté aux comptes élèves.</Callout>
       <div className="result-scores">
         <div><div className="result-score num" style={{color:"#0e7490"}}>{scoreA}</div><div className="hint">{teamA}</div></div>
         <div className="overline" style={{paddingTop:"1rem"}}>VS</div>
         <div><div className="result-score num" style={{color:"#c81e3a"}}>{scoreB}</div><div className="hint">{teamB}</div></div>
       </div>
-      <Btn onClick={()=>{setPhase("setup");setQuestions(TOW_QS[filiere].map(q=>({...q})));}}>← Rejouer</Btn>
+      <Btn onClick={()=>{setPhase("setup");setQuestions(blankTow());}}>← Rejouer</Btn>
     </div>;
   }
 
@@ -1000,7 +1125,7 @@ function TugOfWar({onAddXP}){
       </div>
       <div className="card kh-question" style={{marginBottom:"1rem"}}>
         <h1 className="kh-q">{q.q}</h1>
-        <div className="page-sub num" style={{marginTop:"0.4rem"}}>Question {qIdx+1}/{questions.length} · <span style={{color:"#166534",fontWeight:600}}>+{XP_GAINS.tug_correct} XP si correct</span></div>
+        <div className="page-sub num" style={{marginTop:"0.4rem"}}>Question {qIdx+1}/{questions.length} · Mode sur un seul écran, sans XP enregistré</div>
       </div>
       <div className="grid-2" style={{marginBottom:"1rem"}}>
         {[["a",teamA,"#0e7490",ansA,setAnsA],["b",teamB,"#c81e3a",ansB,setAnsB]].map(([team,name,col,val,setVal])=>(
@@ -1013,7 +1138,7 @@ function TugOfWar({onAddXP}){
       </div>
       {result&&<>
         <div className="banner" data-tone={result.winner?"ok":"neutral"} role="status">
-          {result.winner?`✅ ${result.winner} — +${XP_GAINS.tug_correct} XP !`:`❌ Incorrect !`} — Réponse : <strong>{result.answer}</strong>
+          {result.winner?`✅ ${result.winner}`:`❌ Incorrect !`} — Réponse : <strong>{result.answer}</strong>
         </div>
         <div style={{textAlign:"center"}}><Btn onClick={nextQ}>{qIdx+1<questions.length?"Question suivante →":"Voir le résultat 🏆"}</Btn></div>
       </>}
@@ -1021,20 +1146,14 @@ function TugOfWar({onAddXP}){
   }
 
   return <div>
-    <PageHeader icon="🎯" title="Tug of War" subtitle="Le tir à la corde pédagogique"/>
+    <PageHeader icon="🎯" title="Tir à la corde" subtitle="Deux modes : sur les appareils des élèves, ou sur un seul écran"/>
     <div className="card" style={{marginBottom:"1.2rem",border:"3px solid #111",boxShadow:"6px 6px 0 #111",background:"#fde68a"}}>
-      <h2 className="section-title" style={{marginTop:0}}>📡 Tug of War en direct (téléphones des élèves)</h2>
+      <h2 className="section-title" style={{marginTop:0}}>📡 Sur les appareils des élèves (ordinateur ou téléphone : PIN, lien ou QR code)</h2>
       <p className="hint">Choisis un quiz de ta bibliothèque : PIN + QR code, tu formes les équipes, et l'écran moniteur se projette au tableau.</p>
       {!lib.ready&&<LibraryLogin lib={lib}/>}
-      {(lib.items||[]).map(q=>(
-        <div key={q.id} className="score-row" style={{gap:"0.6rem"}}>
-          <span className="score-name">{q.title} <span className="hint">· {q.questions.length} q.</span></span>
-          <Btn sm onClick={()=>setLiveQuiz(q)}>🪢 Lancer</Btn>
-        </div>
-      ))}
-      {lib.ready&&(lib.items||[]).length===0&&<p className="hint">Aucun quiz sauvegardé pour l'instant (page Kahoot → « + Nouveau »).</p>}
+      <QuizList lib={lib} extras={[]} emptyHint="Aucun quiz enregistré pour l'instant (page QCM → « + Nouveau »)." actions={q=>(<Btn sm onClick={()=>setLiveQuiz(q)}>🪢 Lancer</Btn>)}/>
     </div>
-    <Callout>⭐ +{XP_GAINS.tug_correct} XP par bonne réponse · +{XP_GAINS.tug_win} XP pour la victoire (version une seule classe, ci-dessous)</Callout>
+    <Callout>Sur un seul écran : les scores restent dans cette séance, sans XP ajouté aux comptes élèves.</Callout>
     <div className="grid-2 stack-xs" style={{marginBottom:"1.2rem"}}>
       {[["a","Équipe Bleue","#0e7490",teamA,setTeamA],["b","Équipe Rouge","#c81e3a",teamB,setTeamB]].map(([t,placeholder,col,val,setVal])=>(
         <div key={t} className="card card-accent" style={{"--accent":col}}>
@@ -1065,84 +1184,10 @@ function TugOfWar({onAddXP}){
 }
 
 // ── CHAMPIONSHIP ──────────────────────────────────────────────
-function Championship(){
-  const sorted=[...STUDENTS].sort((a,b)=>b.xp-a.xp);
-  const champ=[
-    {rank:1,name:"Amara D.",classe:"terminale",k:[950,1100,900,1200],total:4150},
-    {rank:2,name:"Youssef M.",classe:"terminale",k:[800,900,850,870],total:3420},
-    {rank:3,name:"Kevin T.",classe:"premiere",k:[700,750,720,720],total:2890},
-    {rank:4,name:"Saliou B.",classe:"seconde",k:[600,700,650,600],total:2550},
-    {rank:5,name:"Fatou N.",classe:"premiere",k:[500,600,550,500],total:2150},
-  ];
-  const [tab,setTab]=useState("live");
+function Championship({user}){
   return <div>
-    <PageHeader icon="🏆" title="Championnat" subtitle="Classement général"/>
-    <div className="tabs" role="group" aria-label="Type de classement">
-      <button type="button" className="tab" aria-pressed={tab==="live"} onClick={()=>setTab("live")}>📡 Compétitions live</button>
-      <button type="button" className="tab" aria-pressed={tab==="xp"} onClick={()=>setTab("xp")}>⭐ Classement XP</button>
-      <button type="button" className="tab" aria-pressed={tab==="kahoot"} onClick={()=>setTab("kahoot")}>🎮 Classement Kahoot</button>
-    </div>
-
-    {tab==="live"&&<LiveChampionship/>}
-
-    {tab==="xp"&&<>
-      <Card style={{marginBottom:"1rem"}}>
-        <SectionTitle>⭐ Podium XP</SectionTitle>
-        <div className="podium">
-          {[sorted[1],sorted[0],sorted[2]].map((st,i)=>{
-            if(!st)return null;
-            return <div key={st.name} className="podium-col">
-              <div className="podium-who">
-                <div className="podium-medal" aria-hidden="true">{["🥈","🥇","🥉"][i]}</div>
-                <div className="podium-name">{st.name}</div>
-                <div className="podium-xp num">{st.xp} XP</div>
-                <XPBadge xp={st.xp}/>
-              </div>
-              <div className="podium-step num" data-rank={[2,1,3][i]} style={{height:[64,92,44][i]}}>{[2,1,3][i]}</div>
-            </div>;
-          })}
-        </div>
-      </Card>
-      <Card>
-        <SectionTitle>📋 Classement XP complet</SectionTitle>
-        {sorted.map((st,i)=>{
-          const {current}=getLevelInfo(st.xp);
-          return <div key={st.name} className="rank-row">
-            <div className="rank-pos">{i===0?"🥇":i===1?"🥈":i===2?"🥉":i+1}</div>
-            <Avatar name={st.name}/>
-            <div className="rank-who"><div className="rank-name">{st.name}</div><XPBadge xp={st.xp}/></div>
-            <div className="rank-xp num">{st.xp}<small>XP</small></div>
-          </div>;
-        })}
-      </Card>
-    </>}
-
-    {tab==="kahoot"&&<>
-      <div className="stats">
-        {[["4/10","#a16207","Kahoots joués"],["18","#15803d","Participants"],["6","#6d28d9","Kahoots restants"]].map(([v,col,label])=>(
-          <Card key={label} className="stat"><div className="stat-val" style={{color:col}}>{v}</div><div className="overline stat-label">{label}</div></Card>
-        ))}
-      </div>
-      <Card>
-        <SectionTitle>📋 Classement Kahoot</SectionTitle>
-        <div className="table-wrap" tabIndex={0} role="region" aria-label="Tableau du classement Kahoot">
-          <table className="table">
-            <thead><tr>{["#","Élève","Classe","K1","K2","K3","K4","Total"].map(h=><th key={h} scope="col" className={/^K\d$|^Total$/.test(h)?"r":undefined}>{h}</th>)}</tr></thead>
-            <tbody>
-              {champ.map(st=>(
-                <tr key={st.name}>
-                  <td className="num" style={{color:"#854d0e",fontWeight:700}}>{st.rank===1?"🥇":st.rank===2?"🥈":st.rank===3?"🥉":st.rank}</td>
-                  <td className="cell-name">{st.name}</td>
-                  <td><Badge type={st.classe}>{st.classe==="seconde"?"🏛️ Seconde":st.classe==="premiere"?"📐 1ère TBAA":"🏗️ Term TBAA"}</Badge></td>
-                  {st.k.map((k,i)=><td key={i} className="r num">{k}</td>)}
-                  <td className="r num" style={{fontWeight:700,color:"#854d0e"}}>{st.total}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </>}
+    <PageHeader icon="🏆" title="Championnat" subtitle={user.role==="prof"?"Classement général":"Classement de ma classe"}/>
+    <LiveChampionship isProf={user.role==="prof"}/>
   </div>;
 }
 
@@ -1210,22 +1255,39 @@ function AppShell({access}){
   // Changement de page : on repart du haut
   useEffect(()=>{window.scrollTo(0,0);},[active]);
 
-  const addXP=async(gain,label)=>{
+  // Le navigateur ne propose plus de montant : seule la base attribue les XP.
+  const addXP=async()=>{
     if(!user||user.role==="prof") return;
+    const {data,error}=await supabase.rpc("my_access");
+    if(error||!data?.roster) return;
     const oldXP=user.xp||0;
-    const newXP=oldXP+gain;
+    const newXP=data.xp||0;
+    const gain=newXP-oldXP;
+    if(gain<=0) return;
     const oldLevel=getLevelInfo(oldXP).current.level;
     const newLevel=getLevelInfo(newXP).current.level;
     setUser(prev=>({...prev,xp:newXP}));
     const id=Date.now()+Math.random();
-    setToasts(prev=>[...prev,{id,gain,label}]);
+    setToasts(prev=>[...prev,{id,gain,label:"Activités validées"}]);
     if(newLevel>oldLevel){
       const lvlInfo=getLevelInfo(newXP).current;
       setTimeout(()=>setLevelUp(lvlInfo),600);
     }
-    // Sauvegarde côté serveur (élève identifié par son code personnel)
-    if(user.roster) await supabase.rpc("add_xp",{p_gain:gain});
   };
+
+  // Après une partie (onglet séparé) et lors d'un changement d'écran,
+  // relire les XP persistés ; aucun gain optimiste ou fourni par le client.
+  useEffect(()=>{
+    if(user?.role!=="eleve"||!user?.roster) return;
+    let off=false;
+    const refresh=async()=>{
+      const {data,error}=await supabase.rpc("my_access");
+      if(!off&&!error&&data?.roster) setUser(prev=>({...prev,xp:data.xp||0}));
+    };
+    refresh();
+    window.addEventListener("focus",refresh);
+    return()=>{off=true;window.removeEventListener("focus",refresh);};
+  },[active,user?.role,user?.roster]);
 
   const removeToast=(id)=>setToasts(prev=>prev.filter(t=>t.id!==id));
 
@@ -1235,13 +1297,14 @@ function AppShell({access}){
 
   const panels={
     dashboard:<Dashboard user={user} onAddXP={addXP}/>,
-    classes:<Classes/>,
+    classes:<Classes user={user}/>,
     notes:<Notes/>,
     roster:<Roster/>,
     kahoot:<Kahoot onAddXP={addXP}/>,
     tugofwar:<TugOfWar onAddXP={addXP}/>,
-    championship:<Championship/>,
-    xp:<XPPage user={user} onAddXP={addXP}/>,
+    championship:<Championship user={user}/>,
+    join:<RejoindrePartie/>,
+    results:<MesResultats user={user}/>,
     moodle:<Moodle/>
   };
 
@@ -1289,7 +1352,7 @@ function AppShell({access}){
       <Sidebar active={active} setActive={setActive} user={user} open={menuOpen} onClose={()=>setMenuOpen(false)} onLogout={()=>{setMenuOpen(false);handleLogout();}}/>
       <main id="contenu" className="app-main" tabIndex={-1} inert={menuOpen}>
         <div className="app-container">
-          {panels[active]||panels.dashboard}
+          {(user.role==='prof'?panels[active]:(STUDENT_PANELS.includes(active)?panels[active]:null))||panels.dashboard}
         </div>
       </main>
     </div>
