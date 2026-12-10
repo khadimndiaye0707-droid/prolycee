@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import QRCode from "qrcode";
 import { TEAMS, Rope, Confetti } from "./TugArena";
+import { tugState, tugMax, tugOutcome, momentText } from "./tugLogic";
 import { supabase } from "./supabase";
 import { QuestionView, Media } from "./QuizParts";
 import { answerSpec, publicQuestion } from "./quizLogic";
@@ -18,26 +19,6 @@ const MODES = {
   revision: { icon: "📖", label: "Révision", sub: "Sans classement, sans pression, pas de points de championnat" },
   tug: { icon: "🪢", label: "Tug of War", sub: "Deux équipes : chaque bonne réponse tire la corde de ton côté" },
 };
-const tugMax = (n) => Math.max(3, Math.round((n || 10) * 0.4));   // écart de bonnes réponses (par élève) qui fait gagner
-
-// Position de la corde : bonnes réponses de l'équipe A (par élève) moins celles de l'équipe B
-function tugState(players, answers, max) {
-  const size = { A: players.filter((p) => p.team === "A").length, B: players.filter((p) => p.team === "B").length };
-  const team = Object.fromEntries(players.map((p) => [p.id, p.team]));
-  const byQ = new Map();
-  answers.forEach((a) => {
-    const t = team[a.player_id];
-    if (a.correct == null || !t) return;
-    const o = byQ.get(a.q_index) || { A: 0, B: 0 };
-    if (a.correct) o[t] += 1;
-    byQ.set(a.q_index, o);
-  });
-  let raw = 0;
-  byQ.forEach((o) => { raw += (size.A ? o.A / size.A : 0) - (size.B ? o.B / size.B : 0); });
-  return { raw, max, pos: Math.max(-max, Math.min(max, raw)), size, won: Math.abs(raw) >= max, leader: raw > 0 ? "A" : raw < 0 ? "B" : null };
-}
-
-
 const now = () => Date.now();
 const errText = (e) => (e && e.message ? e.message : "Erreur de connexion");
 
@@ -273,7 +254,10 @@ export function LiveHost({ quiz, onExit, initialMode }) {
       <div className="nb-join"><span>REJOINS&nbsp;:</span><b className="num">{game.pin}</b>{qr && <img src={qr} alt="QR code pour rejoindre" width="56" height="56" />}</div>
       <div className="nb-actions"><JoinLink url={joinUrl} compact />{auto && (status === "question" || status === "reveal") && <button type="button" className="nb-btn" onClick={() => setPaused(!paused)}>{paused ? "▶ Reprendre" : "⏸ Pause"}</button>}<button type="button" className="nb-btn" onClick={toggleFs}>⛶ Plein écran</button></div>
     </div>
-    <Rope pos={tug.pos} max={tug.max} sizes={tug.size} big />
+    <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} scores={tug.tot}
+      outcome={tugOutcome({ finished: false, won: tug.won, leader: tug.leader })}
+      info={qIdx >= 0 ? `Question ${qIdx + 1}/${quiz.questions.length}` : null}
+      timer={status === "question" ? timer : null} />
   </> : null;
 
   const header = (title) => (
@@ -438,7 +422,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
       ) : game.mode === "tug" ? (
         <div className="nb-scores" style={{ margin: "1rem 0" }}>
           <div className="nb-score" style={{ background: TEAMS.A.color }}><span>{TEAMS.A.name}</span><b className="num">{teamOk("A")}<small>/{tug.size.A}</small></b></div>
-          <div className="nb-feed"><div className="nb-feed-title">⚡ CETTE QUESTION</div><div className="nb-feed-row" style={{ borderLeftColor: "#111" }}>{tug.won ? "La corde est au bout !" : "La corde se déplace…"}</div></div>
+          <div className="nb-feed"><div className="nb-feed-title">⚡ CETTE QUESTION</div><div className="nb-feed-row" style={{ borderLeftColor: tug.moment.team ? TEAMS[tug.moment.team].color : "#111" }}>{tug.won ? "La corde est au bout : plouf dans la boue !" : momentText(tug.moment)}</div></div>
           <div className="nb-score" style={{ background: TEAMS.B.color }}><span>{TEAMS.B.name}</span><b className="num">{teamOk("B")}<small>/{tug.size.B}</small></b></div>
         </div>
       ) : (
@@ -457,14 +441,15 @@ export function LiveHost({ quiz, onExit, initialMode }) {
 
   // ── Fin ──
   const nbQ = quiz.questions.length;
-  return <div className="result">
+  return <div>
+    {/* l'arène reste en pleine largeur (hors de .result, limité à 460 px) : bannière gagnante, trophée et confettis inclus */}
+    {game.mode === "tug" && <div id="nb-monitor" className="nb-monitor" style={{ marginBottom: "1.5rem" }}>
+      <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} scores={tug.tot} info="Partie terminée"
+        outcome={tugOutcome({ finished: true, won: tug.won, leader: tug.leader })} />
+    </div>}
+    <div className="result">
     <div className="result-emoji" aria-hidden="true">🏆</div>
     <h1 className="page-title" style={{ marginBottom: "1rem" }}>Partie terminée</h1>
-    {game.mode === "tug" && <div className="nb-monitor" style={{ marginBottom: "1.5rem" }}>
-      <Confetti />
-      <Rope pos={tug.pos} max={tug.max} sizes={tug.size} big />
-      <div className="nb-winner" style={{ background: tug.leader ? TEAMS[tug.leader].color : "#facc15", color: tug.leader ? "#fff" : "#111" }}>{tug.leader ? `${TEAMS[tug.leader].dot} ${TEAMS[tug.leader].name.toUpperCase()} GAGNE !` : "ÉGALITÉ !"}</div>
-    </div>}
     {game.mode !== "tug" && <div className="card" style={{ textAlign: "left", marginBottom: "1.5rem" }}>
       <h2 className="section-title" style={{ marginBottom: "0.6rem" }}>{game.mode === "competition" ? "Classement final" : "Résultats de la révision"}</h2>
       {totals.map((t, i) => (
@@ -477,6 +462,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
     </div>}
     {game.mode === "competition" && <p className="hint" style={{ marginBottom: "1rem" }}>Ces points sont ajoutés au championnat.</p>}
     <button type="button" className="btn btn-primary" onClick={onExit}>← Retour aux quiz</button>
+    </div>
   </div>;
 }
 
@@ -670,7 +656,8 @@ export function LiveJoin() {
     const win = tugView?.leader;
     body = <div className="live-center" role="status"><div className="result-emoji" aria-hidden="true">🏁</div><h2 className="page-title">Partie terminée !</h2>
       {win === team && <Confetti />}
-      {tugView && <Rope pos={tugView.pos} max={tugView.max} sizes={tugView.size} />}
+      {tugView && <Rope confetti={false} pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
+        outcome={tugOutcome({ finished: true, won: tugView.won, leader: tugView.leader })} />}
       {win ? <p className="banner" data-tone={win === team ? "ok" : "neutral"}>{win === team ? "🎉 Ton équipe a gagné !" : `${TEAMS[win].dot} ${TEAMS[win].name} gagne.`}</p> : <p className="banner" data-tone="neutral">Égalité !</p>}
       <button type="button" className="btn btn-primary" onClick={leave}>Quitter</button></div>;
   } else if (game.status === "lobby") {
@@ -698,7 +685,8 @@ export function LiveJoin() {
           : <><div className="result-emoji" aria-hidden="true">😅</div><h2 className="page-title">Raté…</h2></>}
       {result && !result.none && game.question && <div style={{ textAlign: "left" }}><QuestionView key={`r${game.q_index}`} q={{ ...game.question, answers: game.question.answers }} locked reveal={{ spec: game.reveal || { type: "qcm", correct: game.correct }, mine: result }} /></div>}
       {result?.none && game.question && <div style={{ textAlign: "left" }}><QuestionView key={`r${game.q_index}`} q={game.question} locked reveal={{ spec: game.reveal || { type: "qcm", correct: game.correct }, mine: null }} /></div>}
-      {isTug && tugView && <Rope pos={tugView.pos} max={tugView.max} sizes={tugView.size} />}
+      {isTug && tugView && <Rope replay pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
+        outcome={tugOutcome({ finished: false, won: tugView.won, leader: tugView.leader })} />}
       {competition && rank && <p className="banner" data-tone="neutral">Tu es <b>{rank.pos}{rank.pos === 1 ? "er" : "e"}</b> sur {rank.nb} · {rank.total} pts</p>}
       {game.auto && <p className="hint" role="status">{game.paused ? "⏸ Pause…" : game.q_index + 1 >= game.total ? `Bilan dans ${nextIn} s…` : `Question suivante dans ${nextIn} s…`}</p>}
     </div>;

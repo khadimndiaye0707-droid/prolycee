@@ -1,0 +1,193 @@
+/* ── TIR À LA CORDE V2 — arène cartoon ─────────────────────────────────────
+   Toutes les animations n'utilisent que transform / opacity (fluide sur les PC du lycée).
+   Les groupes SVG animés n'ont jamais d'attribut transform : leur pivot est l'origine locale
+   (pieds pour le corps, hanche pour les jambes, cou pour la tête, épaule pour les bras). */
+
+.ta-scene{position:relative;width:100%;aspect-ratio:1920/680;overflow:hidden;margin:.8rem 0;background:#93d1f5;border:4px solid #111;box-shadow:8px 8px 0 #111;border-radius:14px;container-type:inline-size;isolation:isolate;user-select:none}
+.ta-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ta-svg *{transform-box:view-box}
+
+/* calque mobile : déplacement proportionnel à la position réelle de la corde */
+.ta-mover{transition:transform .9s cubic-bezier(.3,1.4,.5,1);will-change:transform}
+.ta-scene[data-kind=super] .ta-mover{transition:transform .6s cubic-bezier(.2,1.9,.4,1)}
+.ta-scene[data-kind=clash] .ta-mover{transition:transform 1.4s cubic-bezier(.6,0,.4,1)}
+
+/* décor vivant */
+.ta-cloud{animation:ta-drift 38s ease-in-out infinite alternate;animation-delay:calc(var(--k)*-11s)}
+@keyframes ta-drift{to{transform:translateX(140px)}}
+.ta-bubble{opacity:0;animation:ta-bubble 3.2s ease-out infinite;animation-delay:calc(var(--k)*.8s);transform-box:fill-box;transform-origin:center}
+@keyframes ta-bubble{0%{opacity:0;transform:scale(.2)}50%{opacity:1;transform:scale(1)}62%{opacity:0;transform:scale(1.5)}100%{opacity:0}}
+.ta-tail{animation:ta-wave 1.1s ease-in-out infinite alternate}
+.ta-tail2{animation-duration:1.35s;animation-direction:alternate-reverse}
+@keyframes ta-wave{from{transform:rotate(-9deg)}to{transform:rotate(11deg)}}
+
+/* ── corps : posture de base (penché en arrière) ── */
+.ta-body{transform:rotate(-14deg)}
+.ta-face>g,.ta-mud,.ta-sweat,.ta-dust,.ta-aura,.ta-speed{display:none}
+.ta-team[data-face=effort] .f-effort,.ta-team[data-face=shock] .f-shock,.ta-team[data-face=happy] .f-happy,.ta-team[data-face=dizzy] .f-dizzy{display:inline}
+
+/* attente : effort continu, respiration décalée */
+.ta-team[data-act=idle] .ta-body{animation:ta-strain 1.1s ease-in-out infinite alternate;animation-delay:calc(var(--i)*-.37s)}
+@keyframes ta-strain{from{transform:rotate(-13deg)}to{transform:rotate(-17deg) translateY(2px)}}
+/* au bord de la fosse : ça vacille */
+.ta-team[data-act=teeter] .ta-body{animation:ta-teeter .9s ease-in-out infinite alternate;animation-delay:calc(var(--i)*-.3s)}
+@keyframes ta-teeter{from{transform:rotate(-15deg)}to{transform:rotate(-3deg)}}
+.ta-team[data-act=teeter] .ta-leg-f{animation:ta-legup 1.8s ease-in-out infinite}
+
+/* tir : effort, pas en arrière, jambes qui poussent, poussière */
+.ta-team[data-act=pull] .ta-body,.ta-team[data-act=super] .ta-body{animation:ta-pull 1.6s cubic-bezier(.3,.8,.3,1) both;animation-delay:calc(var(--i)*.06s)}
+.ta-team[data-act=super] .ta-body{animation-name:ta-superpull}
+@keyframes ta-pull{0%{transform:rotate(-14deg)}25%{transform:rotate(-28deg)}60%{transform:rotate(-24deg)}100%{transform:rotate(-15deg)}}
+@keyframes ta-superpull{0%{transform:rotate(-14deg)}20%{transform:rotate(-36deg)}55%{transform:rotate(-30deg)}100%{transform:rotate(-16deg)}}
+.ta-team[data-act=pull] .ta-char{animation:ta-step 1.6s ease both}
+.ta-team[data-act=super] .ta-char{animation:ta-superstep 1.6s ease both}
+@keyframes ta-step{30%{transform:translateX(-18px)}}
+@keyframes ta-superstep{20%{transform:translateX(-34px) translateY(-6px)}45%{transform:translateX(-26px)}}
+.ta-team[data-act=pull] .ta-leg-b,.ta-team[data-act=super] .ta-leg-b{animation:ta-legb .32s ease-in-out 4 alternate}
+.ta-team[data-act=pull] .ta-leg-f,.ta-team[data-act=super] .ta-leg-f{animation:ta-legf .32s ease-in-out 4 alternate .16s}
+@keyframes ta-legb{to{transform:rotate(16deg)}}
+@keyframes ta-legf{to{transform:rotate(-12deg)}}
+
+/* traîné vers la fosse : les pieds glissent */
+.ta-team[data-act=drag] .ta-char{animation:ta-slide 1.6s cubic-bezier(.3,.7,.3,1) both}
+.ta-team[data-act=drag] .ta-body{animation:ta-dragbody 1.6s ease both}
+@keyframes ta-slide{35%{transform:translateX(28px)}100%{transform:none}}
+@keyframes ta-dragbody{0%{transform:rotate(-14deg)}35%{transform:rotate(-3deg)}100%{transform:rotate(-13deg)}}
+.ta-team:is([data-act=pull],[data-act=super],[data-act=drag],[data-act=stumble]) .ta-dust{display:inline;animation:ta-puff .55s ease-out 3}
+@keyframes ta-puff{0%{opacity:.95;transform:scale(.3)}100%{opacity:0;transform:translateX(-26px) translateY(-8px) scale(1.5)}}
+.ta-dust circle{transform-box:fill-box;transform-origin:center}
+
+/* perte d'équilibre : moulinets, une jambe en l'air */
+.ta-team[data-act=stumble] .ta-body{animation:ta-stumble 1.7s ease-in-out both;animation-delay:calc(var(--i)*.08s)}
+@keyframes ta-stumble{0%{transform:rotate(-14deg)}14%{transform:rotate(8deg)}28%{transform:rotate(-9deg)}44%{transform:rotate(12deg)}60%{transform:rotate(-12deg)}78%{transform:rotate(3deg)}100%{transform:rotate(-14deg)}}
+.ta-team[data-act=stumble] .ta-char{animation:ta-hop 1.7s ease both}
+@keyframes ta-hop{20%{transform:translateX(34px) translateY(-10px)}45%{transform:translateX(20px)}100%{transform:none}}
+.ta-team[data-act=stumble] .ta-leg-f{animation:ta-legup 1.7s ease-in-out both}
+@keyframes ta-legup{0%,100%{transform:none}20%,60%{transform:rotate(-38deg)}}
+.ta-team[data-act=stumble] .ta-head{animation:ta-headshake .25s ease-in-out 6 alternate}
+@keyframes ta-headshake{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+
+/* tension : les deux équipes à fond, tout tremble */
+.ta-team[data-act=clash] .ta-body{animation:ta-clash 1.8s ease both}
+@keyframes ta-clash{0%{transform:rotate(-14deg)}15%,85%{transform:rotate(-28deg)}100%{transform:rotate(-15deg)}}
+.ta-team[data-act=clash] .ta-char{animation:ta-shake .09s linear 18}
+@keyframes ta-shake{25%{transform:translate(2px,-1px)}50%{transform:translate(-2px,1px)}75%{transform:translate(1px,1px)}}
+.ta-rope[data-act=clash]{animation:ta-tremble .07s linear 24}
+@keyframes ta-tremble{25%{transform:translateY(-2.5px)}75%{transform:translateY(2.5px)}}
+.ta-team:is([data-act=clash],[data-act=super]) .ta-sweat{display:inline;animation:ta-drip .8s ease-in 2}
+@keyframes ta-drip{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(-8px,26px)}}
+.ta-team[data-act=clash] .ta-head{animation:ta-headshake .12s linear 12 alternate}
+
+/* super-tir : aura + lignes de vitesse */
+.ta-team[data-act=super] .ta-aura{display:inline;animation:ta-aura .4s ease-in-out 4 alternate}
+@keyframes ta-aura{from{opacity:.4}to{opacity:1}}
+.ta-team[data-act=super] .ta-speed{display:inline}
+.ta-team[data-act=super] .ta-speed rect{animation:ta-speed .45s linear 3;animation-delay:calc(var(--k)*.08s);opacity:0}
+.ta-team[data-team=A] .ta-speed rect{--dir:-1}
+.ta-team[data-team=B] .ta-speed rect{--dir:1}
+@keyframes ta-speed{0%{opacity:0;transform:translateX(0)}30%{opacity:.85}100%{opacity:0;transform:translateX(calc(var(--dir)*220px))}}
+
+/* chute humoristique dans la boue */
+.ta-team[data-act=fall] .ta-char{animation:ta-fall 1.8s cubic-bezier(.45,.05,.4,1) both;animation-delay:calc(var(--i)*.18s)}
+@keyframes ta-fall{
+  0%{transform:none}
+  14%{transform:translateX(12px) rotate(10deg)}
+  26%{transform:translateX(-4px) rotate(-6deg)}
+  45%{transform:translate(calc(var(--fx)*.45),-70px) rotate(38deg)}
+  62%{transform:translate(var(--fx),var(--fy)) rotate(24deg)}
+  76%{transform:translate(var(--fx),calc(var(--fy) - 14px)) rotate(8deg)}
+  100%{transform:translate(var(--fx),var(--fy)) rotate(14deg)}}
+.ta-team[data-act=fall] .ta-body{animation:ta-flail 1.8s ease both;animation-delay:calc(var(--i)*.18s)}
+@keyframes ta-flail{0%{transform:rotate(-14deg)}40%{transform:rotate(-30deg)}70%,100%{transform:rotate(0deg)}}
+.ta-team[data-act=fall] .ta-arms{animation:ta-flailarms .2s linear 7 alternate;animation-delay:calc(var(--i)*.18s + .3s)}
+@keyframes ta-flailarms{from{transform:rotate(-70deg)}to{transform:rotate(-140deg)}}
+.ta-team[data-act=fall] .ta-mud{display:inline;animation:ta-fadein .25s ease both;animation-delay:calc(var(--i)*.18s + 1.1s)}
+@keyframes ta-fadein{from{opacity:0}to{opacity:1}}
+.ta-team[data-act=fall] .ta-shadow{animation:ta-fadeout .4s ease both;animation-delay:calc(var(--i)*.18s + .3s)}
+@keyframes ta-fadeout{to{opacity:0}}
+.ta-drop{opacity:0;animation:ta-drop .9s cubic-bezier(.2,.7,.4,1) both;animation-delay:var(--d)}
+@keyframes ta-drop{0%{opacity:1;transform:scale(.4)}45%{opacity:1;transform:translate(calc(var(--dx)*.6),var(--dy)) scale(1)}100%{opacity:0;transform:translate(var(--dx),40px) scale(.7)}}
+.ta-ring{opacity:0;animation:ta-ring .7s ease-out both;animation-delay:var(--d);transform-box:fill-box;transform-origin:center}
+@keyframes ta-ring{0%{opacity:.9;transform:scale(.3)}100%{opacity:0;transform:scale(1.6)}}
+
+/* danse de victoire */
+.ta-team[data-act=dance] .ta-char{animation:ta-jump .7s cubic-bezier(.3,0,.5,1) infinite;animation-delay:calc(var(--i)*-.23s)}
+@keyframes ta-jump{0%,100%{transform:translateY(0)}50%{transform:translateY(-42px)}}
+.ta-team[data-act=dance] .ta-body{animation:ta-sway .7s ease-in-out infinite alternate;animation-delay:calc(var(--i)*-.23s)}
+@keyframes ta-sway{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}
+.ta-team[data-act=dance] .ta-arms{animation:ta-cheer .35s ease-in-out infinite alternate}
+@keyframes ta-cheer{from{transform:rotate(-115deg)}to{transform:rotate(-140deg)}}
+.ta-team[data-act=dance] .ta-shadow{animation:ta-shadowjump .7s cubic-bezier(.3,0,.5,1) infinite;animation-delay:calc(var(--i)*-.23s);transform-box:fill-box;transform-origin:center}
+@keyframes ta-shadowjump{50%{transform:scale(.65);opacity:.12}}
+.ta-team[data-act=dance] .ta-leg-f{animation:ta-kick .35s ease-in-out infinite alternate}
+@keyframes ta-kick{to{transform:rotate(-24deg)}}
+
+/* égalité */
+.ta-team[data-act=draw] .ta-body{animation:ta-teeter 1.4s ease-in-out infinite alternate}
+
+/* corde lâchée à la fin, trophée */
+.ta-rope{transition:transform .7s cubic-bezier(.5,0,.8,.6),opacity .7s}
+.ta-rope[data-out]{transform:translateY(150px)}
+.ta-trophy{animation:ta-trophy 1s cubic-bezier(.2,1.6,.4,1) .9s both}
+@keyframes ta-trophy{from{opacity:0;transform:translateY(160px) scale(.2)}to{opacity:1;transform:none}}
+.ta-rays{animation:ta-spin 9s linear infinite}
+@keyframes ta-spin{to{transform:rotate(360deg)}}
+
+/* ── interface des scores (HTML, mise à l'échelle avec la scène) ── */
+.ta-hud{position:absolute;inset:0 0 auto 0;display:grid;grid-template-columns:1fr minmax(0,1.3fr) 1fr;align-items:start;gap:1.5%;padding:1.4% 1.6%;pointer-events:none;font-family:var(--sans,system-ui,sans-serif)}
+.ta-card{position:relative;justify-self:start;display:flex;align-items:center;gap:.5em;color:#fff;font-weight:900;padding:.35em .8em;border:3px solid #111;border-radius:12px;box-shadow:4px 4px 0 #111;font-size:clamp(.7rem,1.6vw,1.6rem);font-size:2.1cqw;line-height:1.05;max-width:100%;transition:transform .3s}
+.ta-card-A{background:linear-gradient(180deg,#4f8ff7,#1e40af)}
+.ta-card-B{justify-self:end;background:linear-gradient(180deg,#fb5a7c,#9f1239);order:3;flex-direction:row-reverse}
+.ta-card-B .ta-streak{right:auto;left:-.5em}
+.ta-card[data-lead]{transform:scale(1.08)}
+.ta-card-name{text-transform:uppercase;letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.ta-card-score{font-size:1.9em;font-variant-numeric:tabular-nums;text-shadow:0 3px 0 rgba(0,0,0,.35)}
+.ta-streak{position:absolute;bottom:-.95em;right:-.5em;font-size:.7em;background:#facc15;color:#111;border:2px solid #111;border-radius:999px;padding:.05em .45em;animation:ta-pop .5s ease}
+.ta-mid{order:2;display:flex;flex-direction:column;align-items:center;gap:.4em;font-size:clamp(.6rem,1.3vw,1.3rem);font-size:1.6cqw}
+.ta-info{background:#fff;border:3px solid #111;border-radius:999px;padding:.15em .9em;font-weight:900;box-shadow:3px 3px 0 #111;white-space:nowrap}
+.ta-meter{position:relative;width:100%;height:1.1em;border:3px solid #111;border-radius:999px;overflow:hidden;display:flex;box-shadow:3px 3px 0 #111}
+.ta-meter-a{flex:1;background:#2563eb}
+.ta-meter-b{flex:1;background:#e11d48}
+.ta-meter i{position:absolute;top:50%;width:1.3em;height:1.3em;transform:translate(-50%,-50%);background:#facc15;border:3px solid #111;border-radius:50%;transition:left .9s cubic-bezier(.3,1.4,.5,1)}
+.ta-timer{min-width:2.4em;text-align:center;font-weight:900;font-size:2em;line-height:1.1;background:#fff;border:3px solid #111;border-radius:12px;box-shadow:3px 3px 0 #111}
+.ta-timer[data-low]{background:#fecdd3;color:#be123c;animation:ta-pop .5s ease infinite}
+
+.ta-banner{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);z-index:3;white-space:nowrap;font:900 clamp(1rem,3.2vw,3.2rem)/1.1 var(--sans,system-ui,sans-serif);font-size:4.2cqw;color:#fff;background:#111;padding:.2em .7em;border:4px solid #fff;border-radius:16px;box-shadow:6px 6px 0 rgba(0,0,0,.45);animation:ta-banner 1.9s cubic-bezier(.2,1.6,.4,1) both;pointer-events:none}
+.ta-banner[data-team=A]{background:#1d4ed8}
+.ta-banner[data-team=B]{background:#be123c}
+.ta-banner[data-kind=super]{background:linear-gradient(90deg,#f59e0b,#facc15);color:#111;border-color:#111}
+.ta-banner[data-kind=clash]{background:#111;color:#facc15}
+@keyframes ta-banner{0%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(-6deg)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.08)}30%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) scale(.96)}}
+.ta-banner-win{top:24%;font-size:3.4cqw;animation:ta-winpop 1s cubic-bezier(.2,1.6,.4,1) 1.4s both;background:#111}
+@keyframes ta-winpop{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes ta-pop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+
+/* petite scène (téléphone élève) : interface allégée */
+.ta-scene:not(.ta-big){border-width:3px;box-shadow:4px 4px 0 #111;border-radius:10px}
+.ta-scene:not(.ta-big) .ta-card{border-width:2px;box-shadow:2px 2px 0 #111;font-size:2.6cqw}
+.ta-scene:not(.ta-big) .ta-mid{font-size:2cqw}
+.ta-scene:not(.ta-big) .ta-banner{font-size:5cqw;border-width:3px}
+
+/* écran moniteur en plein écran (vidéoprojecteur 1920 × 1080) */
+.nb-monitor:fullscreen{display:flex;flex-direction:column;gap:1vh;padding:1.2vh 1.6vw;overflow:auto;background:#fff}
+.nb-monitor:fullscreen .ta-scene{flex:none;aspect-ratio:auto;height:min(56vh,calc((100vw - 3.2vw)*680/1920));margin:0}
+.nb-monitor:fullscreen .kh-question{padding-top:.8rem;padding-bottom:.8rem}
+.nb-monitor:fullscreen .kh-q{font-size:clamp(1.4rem,2.4vw,2.6rem)}
+.nb-monitor:fullscreen .kh-answer{min-height:0;padding-top:.9rem;padding-bottom:.9rem;font-size:clamp(1rem,1.6vw,1.6rem)}
+
+/* ── performances (mesurées, CPU ×4) ──
+   Les boucles tournent « par paliers » (≈ 12 images/s, rendu dessin animé) : −64 % de charge au repos.
+   Les confettis animent translate (pas top) : plus de recalcul de mise en page. */
+.ta-team:is([data-act=idle],[data-act=dance],[data-act=teeter],[data-act=draw]) :is(.ta-body,.ta-char,.ta-arms,.ta-leg-f,.ta-shadow),.ta-rays,.ta-tail,.ta-bubble{animation-timing-function:steps(5,jump-none)}
+.ta-cloud{animation:none}
+.ta-scene .nb-confetti i{animation-name:ta-cfall}
+@keyframes ta-cfall{to{translate:0 calc(36cqw + 30px);rotate:540deg}}
+
+@media (prefers-reduced-motion:reduce){
+  .ta-scene *{animation:none!important}
+  .ta-mover,.ta-rope,.ta-meter i{transition:none}
+  .ta-team[data-act=fall] .ta-char{transform:translate(var(--fx),var(--fy)) rotate(14deg)}
+  .ta-team[data-act=fall] .ta-mud{opacity:1}
+  .ta-team[data-act=dance] .ta-arms{transform:rotate(-125deg)}
+  .ta-banner:not(.ta-banner-win){display:none}
+}

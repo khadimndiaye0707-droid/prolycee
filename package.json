@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "predev": "node scripts/copy-wasm.mjs",
     "prebuild": "node scripts/copy-wasm.mjs",
-    "test:portail": "node --test netlify/gate.test.mjs"
+    "test:portail": "node --test netlify/gate.test.mjs",
+    "test:tug": "node --test src/tugLogic.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.106.2",
