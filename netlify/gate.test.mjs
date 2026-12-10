@@ -30,7 +30,7 @@ test("visiteur : page d'accueil = écran de connexion uniquement", async () => {
 });
 test("visiteur : lien direct vers une page, un script, une image → 401, aucun contenu", async () => {
   const t = mk();
-  for (const p of ["/assets/index-abc.js", "/plans/dg3-plan-r1.webp", "/tug/terrain.webp", "/favicon.svg", "/n-importe-quoi"]) {
+  for (const p of ["/assets/index-abc.js", "/plans/dg3-plan-r1.webp", "/tug/decor.webp", "/favicon.svg", "/n-importe-quoi"]) {
     const r = await t.gate(req(p, { html: false }), t.ctx); assert.equal(r.status, 401, p); assert.doesNotMatch(await r.text(), /CONTENU/);
   }
   const r = await t.gate(req("/plans/x", { method: "POST", html: false }), t.ctx); assert.equal(r.status, 401);

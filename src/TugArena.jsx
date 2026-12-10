@@ -249,13 +249,15 @@ function teamActs(moment, live, outcome, t) {
 
 // ════════════════════════════════════════════════════════════════
 //  Arène — pos > 0 : l'équipe bleue (gauche) gagne du terrain et attire le foulard à gauche.
-//  Props optionnelles : moment (tugMoment), outcome (tugOutcome), scores {A,B}, names {A,B}, info, timer.
+//  Props optionnelles : moment (tugMoment), outcome (tugOutcome), scores {A,B}, names {A,B}, info, timer,
+//  confetti (false si l'écran appelant gère ses propres confettis),
+//  replay (rejoue le dernier moment au montage : écran élève qui n'apparaît qu'à la correction).
 // ════════════════════════════════════════════════════════════════
-export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, info, timer }) {
+export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, info, timer, replay, confetti = true }) {
   const t = clamp(max ? pos / max : 0, -1, 1);
   const shift = -t * MAX_SHIFT;
   const key = moment?.key ?? "start";
-  const [seen, setSeen] = useState(key);           // à l'ouverture, on ne rejoue pas le dernier moment
+  const [seen, setSeen] = useState(replay ? null : key);   // à l'ouverture, on ne rejoue le dernier moment que si replay
   const live = !!moment && key !== seen;
   useEffect(() => {
     if (!live) return;
@@ -380,7 +382,7 @@ export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, in
       {banner && <div key={key} className="ta-banner" data-kind={moment.kind} data-team={moment.team || undefined}>{banner}</div>}
       {outcome?.winner && <div className="ta-banner ta-banner-win" data-team={outcome.winner}>🏆 {nm[outcome.winner].toUpperCase()} GAGNE !</div>}
       {outcome?.draw && <div className="ta-banner ta-banner-win">🤝 ÉGALITÉ !</div>}
-      {outcome?.winner && <Confetti />}
+      {outcome?.winner && confetti && <Confetti />}
     </div>
   );
 }

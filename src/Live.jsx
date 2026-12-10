@@ -441,15 +441,15 @@ export function LiveHost({ quiz, onExit, initialMode }) {
 
   // ── Fin ──
   const nbQ = quiz.questions.length;
-  return <div className="result">
-    <div className="result-emoji" aria-hidden="true">🏆</div>
-    <h1 className="page-title" style={{ marginBottom: "1rem" }}>Partie terminée</h1>
-    {game.mode === "tug" && <div className="nb-monitor" style={{ marginBottom: "1.5rem" }}>
-      <Confetti />
+  return <div>
+    {/* l'arène reste en pleine largeur (hors de .result, limité à 460 px) : bannière gagnante, trophée et confettis inclus */}
+    {game.mode === "tug" && <div id="nb-monitor" className="nb-monitor" style={{ marginBottom: "1.5rem" }}>
       <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} scores={tug.tot} info="Partie terminée"
         outcome={tugOutcome({ finished: true, won: tug.won, leader: tug.leader })} />
-      <div className="nb-winner" style={{ background: tug.leader ? TEAMS[tug.leader].color : "#facc15", color: tug.leader ? "#fff" : "#111" }}>{tug.leader ? `${TEAMS[tug.leader].dot} ${TEAMS[tug.leader].name.toUpperCase()} GAGNE !` : "ÉGALITÉ !"}</div>
     </div>}
+    <div className="result">
+    <div className="result-emoji" aria-hidden="true">🏆</div>
+    <h1 className="page-title" style={{ marginBottom: "1rem" }}>Partie terminée</h1>
     {game.mode !== "tug" && <div className="card" style={{ textAlign: "left", marginBottom: "1.5rem" }}>
       <h2 className="section-title" style={{ marginBottom: "0.6rem" }}>{game.mode === "competition" ? "Classement final" : "Résultats de la révision"}</h2>
       {totals.map((t, i) => (
@@ -462,6 +462,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
     </div>}
     {game.mode === "competition" && <p className="hint" style={{ marginBottom: "1rem" }}>Ces points sont ajoutés au championnat.</p>}
     <button type="button" className="btn btn-primary" onClick={onExit}>← Retour aux quiz</button>
+    </div>
   </div>;
 }
 
@@ -655,7 +656,7 @@ export function LiveJoin() {
     const win = tugView?.leader;
     body = <div className="live-center" role="status"><div className="result-emoji" aria-hidden="true">🏁</div><h2 className="page-title">Partie terminée !</h2>
       {win === team && <Confetti />}
-      {tugView && <Rope pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
+      {tugView && <Rope confetti={false} pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
         outcome={tugOutcome({ finished: true, won: tugView.won, leader: tugView.leader })} />}
       {win ? <p className="banner" data-tone={win === team ? "ok" : "neutral"}>{win === team ? "🎉 Ton équipe a gagné !" : `${TEAMS[win].dot} ${TEAMS[win].name} gagne.`}</p> : <p className="banner" data-tone="neutral">Égalité !</p>}
       <button type="button" className="btn btn-primary" onClick={leave}>Quitter</button></div>;
@@ -684,7 +685,7 @@ export function LiveJoin() {
           : <><div className="result-emoji" aria-hidden="true">😅</div><h2 className="page-title">Raté…</h2></>}
       {result && !result.none && game.question && <div style={{ textAlign: "left" }}><QuestionView key={`r${game.q_index}`} q={{ ...game.question, answers: game.question.answers }} locked reveal={{ spec: game.reveal || { type: "qcm", correct: game.correct }, mine: result }} /></div>}
       {result?.none && game.question && <div style={{ textAlign: "left" }}><QuestionView key={`r${game.q_index}`} q={game.question} locked reveal={{ spec: game.reveal || { type: "qcm", correct: game.correct }, mine: null }} /></div>}
-      {isTug && tugView && <Rope pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
+      {isTug && tugView && <Rope replay pos={tugView.pos} max={tugView.max} moment={tugView.moment} scores={tugView.tot}
         outcome={tugOutcome({ finished: false, won: tugView.won, leader: tugView.leader })} />}
       {competition && rank && <p className="banner" data-tone="neutral">Tu es <b>{rank.pos}{rank.pos === 1 ? "er" : "e"}</b> sur {rank.nb} · {rank.total} pts</p>}
       {game.auto && <p className="hint" role="status">{game.paused ? "⏸ Pause…" : game.q_index + 1 >= game.total ? `Bilan dans ${nextIn} s…` : `Question suivante dans ${nextIn} s…`}</p>}

@@ -36,12 +36,7 @@ function Preview() {
   return <div style={{ maxWidth: 1400, margin: "0 auto", padding: "1rem" }}>
     <h1 className="page-title" style={{ marginBottom: ".2rem" }}>🪢 Tir à la corde V2 — banc d'essai</h1>
     <p className="hint" style={{ margin: 0 }}>Classe simulée : 4 élèves par équipe · victoire à {MAX} points d'écart · la vraie logique du jeu pilote l'arène.</p>
-    <div id="nb-monitor" className="nb-monitor nb-flow" style={{ marginTop: ".8rem" }}>
-      <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} outcome={outcome} scores={tug.tot}
-        info={over ? "Partie terminée" : `Question ${Math.min(seq.length + 1, TOTAL)}/${TOTAL}`} timer={over ? null : 20} />
-      <p className="nb-note" role="status">{momentText(tug.moment)} · position {tug.pos.toFixed(2)} / ±{tug.max}</p>
-    </div>
-    <div className="btn-row" style={{ marginTop: "1rem", flexWrap: "wrap", gap: ".5rem" }}>
+    <div className="btn-row" style={{ marginTop: ".8rem", flexWrap: "wrap", gap: ".5rem" }}>
       <button type="button" className="nb-btn" style={{ background: "#bfdbfe" }} disabled={over} onClick={() => play("A")}>🔵 Bleue répond juste</button>
       <button type="button" className="nb-btn" style={{ background: "#fecdd3" }} disabled={over} onClick={() => play("B")}>🔴 Rouge répond juste</button>
       <button type="button" className="nb-btn" disabled={over} onClick={() => play("X")}>💥 Les deux répondent juste</button>
@@ -50,6 +45,21 @@ function Preview() {
       <button type="button" className="nb-btn" onClick={demo}>▶ Démo automatique</button>
       <button type="button" className="nb-btn nb-btn-red" onClick={() => { setSeq(""); setFin(false); }}>↺ Réinitialiser</button>
       <button type="button" className="nb-btn" onClick={() => { const el = document.getElementById("nb-monitor"); if (document.fullscreenElement) document.exitFullscreen(); else el?.requestFullscreen?.(); }}>⛶ Plein écran</button>
+    </div>
+    <div id="nb-monitor" className="nb-monitor nb-flow" style={{ marginTop: ".8rem" }}>
+      <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} outcome={outcome} scores={tug.tot}
+        info={over ? "Partie terminée" : `Question ${Math.min(seq.length + 1, TOTAL)}/${TOTAL}`} timer={over ? null : 20} />
+      <p className="nb-note" role="status">{momentText(tug.moment)} · position {tug.pos.toFixed(2)} / ±{tug.max}</p>
+      {/* question d'exemple, mise en page identique à l'écran prof */}
+      <div className="card card-accent kh-question">
+        <div className="page-meta num">Question {Math.min(seq.length + 1, TOTAL)}/{TOTAL}</div>
+        <h2 className="kh-q">Sur un plan au 1/50, un mur de 4 m mesure…</h2>
+      </div>
+      <div className="kh-grid">
+        {["2 cm", "8 cm", "20 cm", "40 cm"].map((a, i) => <div key={i} className="kh-answer" data-state="idle" style={{ "--kh": ["#e74c3c", "#3498db", "#2ecc71", "#f39c12"][i] }}>
+          <span className="kh-letter" aria-hidden="true">{"ABCD"[i]}</span><span className="kh-text">{a}</span>
+        </div>)}
+      </div>
     </div>
     <p className="hint">Astuce : 3 victoires d'affilée déclenchent le super-tir ; la chute dans la boue arrive quand l'écart atteint {MAX} ou en fin de partie.</p>
     <h2 className="section-title" style={{ marginTop: "1.2rem" }}>Vue élève (téléphone)</h2>

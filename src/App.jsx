@@ -1088,7 +1088,10 @@ function TugOfWar({onAddXP}){
 
   const nextQ=()=>{
     const next=qIdx+1;
-    if(next>=questions.length){setPhase("end");return;}
+    if(next>=questions.length){
+      if(scoreA!==scoreB)onAddXP(XP_GAINS.tug_win,"🏆 Tir à la corde — victoire !");   // une seule fois, au passage en fin de match
+      setPhase("end");return;
+    }
     setQIdx(next);setAnsA("");setAnsB("");setResult(null);
   };
 
@@ -1096,14 +1099,13 @@ function TugOfWar({onAddXP}){
   const arenaMax=tugMax(questions.length);   // écart qui envoie l'équipe perdante dans la boue
 
   if(phase==="end"){
-    const winner=scoreA===scoreB?null:scoreA>scoreB?teamA:teamB;
-    if(winner)onAddXP(XP_GAINS.tug_win,"🏆 Tir à la corde — victoire !");
-    return <div className="result">
+    return <div>
+      <Rope big pos={Math.max(-arenaMax,Math.min(arenaMax,scoreA-scoreB))} max={arenaMax} moment={tugMoment(history)}
+        scores={{A:scoreA,B:scoreB}} names={{A:teamA,B:teamB}} info="Fin du match"
+        outcome={tugOutcome({finished:true,won:false,leader:scoreA===scoreB?null:scoreA>scoreB?"A":"B"})}/>
+      <div className="result">
       <div className="result-emoji" aria-hidden="true">🎉</div>
       <h1 className="page-title">Fin du match !</h1>
-      <div style={{maxWidth:1100,margin:"0 auto"}}><Rope big pos={Math.max(-arenaMax,Math.min(arenaMax,scoreA-scoreB))} max={arenaMax} moment={tugMoment(history)}
-        scores={{A:scoreA,B:scoreB}} names={{A:teamA,B:teamB}} info="Fin du match"
-        outcome={tugOutcome({finished:true,won:false,leader:scoreA===scoreB?null:scoreA>scoreB?"A":"B"})}/></div>
       <div className="result-winner">{scoreA===scoreB?"🤝 Égalité !":scoreA>scoreB?`🏆 ${teamA}`:`🏆 ${teamB}`}</div>
       <Callout style={{textAlign:"center",marginBottom:0}}>Mode sur un seul écran : aucun XP ajouté aux comptes élèves.</Callout>
       <div className="result-scores">
@@ -1112,6 +1114,7 @@ function TugOfWar({onAddXP}){
         <div><div className="result-score num" style={{color:"#c81e3a"}}>{scoreB}</div><div className="hint">{teamB}</div></div>
       </div>
       <Btn onClick={()=>{setPhase("setup");setQuestions(blankTow());}}>← Rejouer</Btn>
+      </div>
     </div>;
   }
 

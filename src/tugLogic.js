@@ -46,7 +46,7 @@ export function tugState(players, answers, max) {
   return {
     raw, max, pos: Math.max(-max, Math.min(max, raw)), size, tot, history,
     moment: tugMoment(history),
-    won: Math.abs(raw) >= max - EPS, leader: raw > EPS ? "A" : raw < -EPS ? "B" : null,
+    won: Math.abs(raw) >= max /* même règle que le serveur (_tug_won) */, leader: raw > EPS ? "A" : raw < -EPS ? "B" : null,
   };
 }
 
