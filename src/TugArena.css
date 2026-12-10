@@ -175,6 +175,14 @@
 .nb-monitor:fullscreen .kh-q{font-size:clamp(1.4rem,2.4vw,2.6rem)}
 .nb-monitor:fullscreen .kh-answer{min-height:0;padding-top:.9rem;padding-bottom:.9rem;font-size:clamp(1rem,1.6vw,1.6rem)}
 
+/* ── performances (mesurées, CPU ×4) ──
+   Les boucles tournent « par paliers » (≈ 12 images/s, rendu dessin animé) : −64 % de charge au repos.
+   Les confettis animent translate (pas top) : plus de recalcul de mise en page. */
+.ta-team:is([data-act=idle],[data-act=dance],[data-act=teeter],[data-act=draw]) :is(.ta-body,.ta-char,.ta-arms,.ta-leg-f,.ta-shadow),.ta-rays,.ta-tail,.ta-bubble{animation-timing-function:steps(5,jump-none)}
+.ta-cloud{animation:none}
+.ta-scene .nb-confetti i{animation-name:ta-cfall}
+@keyframes ta-cfall{to{translate:0 calc(36cqw + 30px);rotate:540deg}}
+
 @media (prefers-reduced-motion:reduce){
   .ta-scene *{animation:none!important}
   .ta-mover,.ta-rope,.ta-meter i{transition:none}

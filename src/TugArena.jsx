@@ -3,7 +3,7 @@
 // Décor fixe (WebP) · plateformes · fosse de boue · 2 × 3 personnages animés · corde mobile ·
 // foulard central · particules (poussière, éclaboussures) · interface des scores (HTML).
 // Tout est en SVG + CSS (aucune bibliothèque) : animations GPU-friendly, fluides sur les PC du lycée.
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./TugArena.css";
 
 export const TEAMS = {
@@ -216,7 +216,7 @@ function Splash({ x, delay }) {
   </g>;
 }
 
-const BITS = Array.from({ length: 48 }, (_, i) => {
+const BITS = Array.from({ length: 24 }, (_, i) => {
   const rnd = (k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
   return { l: Math.round(rnd(1) * 100), d: (rnd(2) * 1.6).toFixed(2), t: (2.4 + rnd(3) * 2).toFixed(2), c: ["#facc15", "#2563eb", "#e11d48", "#16a34a", "#fff"][i % 5], r: Math.round(rnd(4) * 360) };
 });
@@ -266,6 +266,15 @@ export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, in
   }, [live, key]);
 
   const acts = teamActs(moment, live, outcome, t);
+  // Nouveau moment : on relance les animations des équipes sans recréer les 12 personnages (plus léger)
+  const svgRef = useRef(null);
+  const actSig = `${acts.A}|${acts.B}|${key}`;
+  useLayoutEffect(() => {
+    svgRef.current?.querySelectorAll(".ta-team").forEach((el) => {
+      if (typeof el.getAnimations !== "function") return;
+      el.getAnimations({ subtree: true }).forEach((a) => { a.cancel(); a.play(); });
+    });
+  }, [actSig]);
   const nm = { A: names?.A || TEAMS.A.name, B: names?.B || TEAMS.B.name };
   const kind = outcome ? "outcome" : live ? moment.kind : "idle";
   const lead = pos === 0 ? null : pos > 0 ? "A" : "B";
@@ -283,7 +292,7 @@ export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, in
 
   return (
     <div className={`ta-scene${big ? " ta-big" : ""}`} data-kind={kind} role="img" aria-label={ariaLabel}>
-      <svg className="ta-svg" viewBox={`0 0 ${VB_W} ${VB_H}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <svg ref={svgRef} className="ta-svg" viewBox={`0 0 ${VB_W} ${VB_H}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs>
           {["A", "B"].map((tm) => <linearGradient key={tm} id={`ta-j${tm}`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={PALETTE[tm].light} /><stop offset=".45" stopColor={PALETTE[tm].base} /><stop offset="1" stopColor={PALETTE[tm].dark} />
@@ -332,7 +341,7 @@ export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, in
           {["A", "B"].map((tm) => <g key={tm} className="ta-team" data-team={tm} data-act={acts[tm]} data-face={FACE[acts[tm]]}>
             <ellipse className="ta-aura" cx={TEAM_X[tm][1]} cy="420" rx="330" ry="170" fill={`url(#ta-aura${tm})`} />
             <g className="ta-speed">{[0, 1, 2, 3].map((k) => <rect key={k} x={tm === "A" ? TEAM_X.A[2] - 140 : TEAM_X.B[0]} y={290 + k * 48} width="420" height="7" rx="3.5" fill="#fff" opacity=".8" style={{ "--k": k }} />)}</g>
-            <g key={tm + acts[tm] + key}>{order.map((i) => <Member key={i} team={tm} i={i} pass="body" fall={fallOf(tm, i)} />)}</g>
+            <g>{order.map((i) => <Member key={i} team={tm} i={i} pass="body" fall={fallOf(tm, i)} />)}</g>
           </g>)}
 
           <g className="ta-rope" data-act={kind === "clash" ? "clash" : undefined} data-out={outcome ? "1" : undefined}>
@@ -350,7 +359,7 @@ export function Rope({ pos = 0, max = 3, big, moment, outcome, scores, names, in
 
           {/* bras avant + poings par-dessus la corde (mêmes animations que le corps) */}
           {["A", "B"].map((tm) => <g key={tm} className="ta-team" data-team={tm} data-act={acts[tm]}>
-            <g key={tm + acts[tm] + key}>{order.map((i) => <Member key={i} team={tm} i={i} pass="hands" fall={fallOf(tm, i)} />)}</g>
+            <g>{order.map((i) => <Member key={i} team={tm} i={i} pass="hands" fall={fallOf(tm, i)} />)}</g>
           </g>)}
 
         </g>
