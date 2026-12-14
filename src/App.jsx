@@ -933,7 +933,7 @@ function Kahoot({onAddXP}){
         <Btn onClick={()=>addQ("num")} variant="secondary">+ Valeur numérique</Btn>
       </div>
       <div className="btn-row">
-        <Btn disabled={!canSave} onClick={async()=>{const qz=await persist();if(qz){setQuizzes(p=>p.some(x=>x.id===qz.id)?p:[...p,qz]);startQuiz(qz);}}}>💾 Sauver & Lancer (solo)</Btn>
+        <Btn disabled={!canSave} onClick={async()=>{const qz=await persist();if(qz)startQuiz(qz);}}>💾 Sauver & Lancer (solo)</Btn>
         <Btn disabled={!canSave} onClick={async()=>{const qz=await persist();if(qz){setEditingId(qz.saved?qz.id:null);}}} variant="secondary">💾 Sauver seulement</Btn>
       </div>
       {saveMsg&&<p className="hint" role="status" style={{marginTop:"0.6rem"}}>{saveMsg}</p>}
@@ -1043,7 +1043,14 @@ function Kahoot({onAddXP}){
       <Btn onClick={()=>setLiveQuiz({quiz:q})} sm color="#a16207">📡 En direct</Btn>
       <Btn onClick={()=>startQuiz(q)} sm variant="secondary">▶ Individuel</Btn>
       <Btn onClick={()=>{setQuizTitle(q.title);setQuizFiliere(q.filiere||"terminale");setQuizTheme(q.theme||"");setManualQs(q.questions.map(x=>({...emptyQuestion(x.type||"qcm"),...x})));setEditingId(q.saved?q.id:null);setSaveMsg("");setMode("manual");}} sm variant="secondary" aria-label={`Modifier ${q.title}`}>✏️</Btn>
-      {q.saved&&<Btn onClick={()=>{if(window.confirm(`Supprimer définitivement « ${q.title} » ? (préfère Archiver pour pouvoir restaurer)`))lib.remove(q.id);}} sm variant="secondary" aria-label={`Supprimer ${q.title}`}>🗑</Btn>}
+      {q.saved&&<Btn onClick={async()=>{
+        if(!window.confirm(`Supprimer définitivement « ${q.title} » de la bibliothèque ?`))return;
+        try{
+          await lib.remove(q.id);
+          setQuizzes(items=>items.filter(item=>item.id!==q.id));
+        }
+        catch(error){window.alert(`Suppression impossible. ${error.message || "Réessaie."}`);}
+      }} sm variant="secondary" aria-label={`Supprimer ${q.title}`}>Supprimer</Btn>}
     </>)}/>
   </div>;
 }

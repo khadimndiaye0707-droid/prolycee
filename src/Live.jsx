@@ -52,12 +52,40 @@ function JoinLink({ url, compact }) {
 }
 
 const GAME_LABEL = { lobby: "Salle d’attente", question: "En cours", reveal: "Correction", finished: "Terminée" };
+const HIDDEN_GAMES_KEY = "prolycee_live_hidden_games";
+
+function hiddenGameIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(HIDDEN_GAMES_KEY) || "[]");
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
 
 export function LiveSessions({ quizzes, tugOnly = false, onResume }) {
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(null);
   const [error, setError] = useState("");
+  const [hiddenIds, setHiddenIds] = useState(hiddenGameIds);
+  const [showHidden, setShowHidden] = useState(false);
+  const hiddenCount = games.filter((game) => hiddenIds.has(game.id)).length;
+  const visibleGames = games.filter((game) => showHidden || !hiddenIds.has(game.id));
+
+  const setHidden = (id, hide) => {
+    const updated = hiddenGameIds();
+    if (hide) updated.add(id);
+    else updated.delete(id);
+    try {
+      localStorage.setItem(HIDDEN_GAMES_KEY, JSON.stringify([...updated]));
+      setHiddenIds(updated);
+      setError("");
+    } catch {
+      setError("Impossible d’enregistrer ce changement sur cet appareil.");
+    }
+  };
 
   const load = useCallback(async (signal) => {
     setLoading(true);
@@ -98,23 +126,36 @@ export function LiveSessions({ quizzes, tugOnly = false, onResume }) {
     <div className="btn-row">
       <h2 className="section-title" style={{ margin: 0 }}>Parties en direct</h2>
       <button type="button" className="btn btn-secondary btn-sm" disabled={loading || !!opening} onClick={() => load()}>Actualiser</button>
+      {hiddenCount > 0 && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={showHidden}
+        onClick={() => setShowHidden((value) => !value)}>
+        {showHidden ? "Cacher les parties masquées" : `Afficher les parties masquées (${hiddenCount})`}
+      </button>}
     </div>
     {loading && <p className="hint" role="status">Recherche des parties…</p>}
     {error && <p className="alert" role="alert">{error}</p>}
-    {!loading && !error && games.length === 0 && <p className="hint">Aucune partie à reprendre ni bilan récent.</p>}
-    {games.map((game) => <div key={game.id} className="quiz-row">
+    {!loading && !error && visibleGames.length === 0 && <p className="hint">Aucune partie visible.</p>}
+    {visibleGames.map((game) => <div key={game.id} className="quiz-row">
       <div className="quiz-row-text">
         <strong>{game.titre}</strong>
         <div className="quiz-row-meta">
           <span>{game.paused && game.status !== "finished" ? "En pause" : GAME_LABEL[game.status]}</span>
           <span>{CLASSES[game.classe] || "Toutes les classes"}</span>
           <span>PIN {game.pin}</span>
+          {hiddenIds.has(game.id) && <span>Masquée sur cet appareil</span>}
         </div>
       </div>
-      <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
-        onClick={() => open(game.id)} aria-label={`${game.status === "finished" ? "Voir le bilan de" : "Reprendre"} ${game.titre}, PIN ${game.pin}`}>
-        {opening === game.id ? "Ouverture…" : game.status === "finished" ? "Voir le bilan" : "Reprendre"}
-      </button>
+      <div className="btn-row">
+        <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
+          onClick={() => open(game.id)} aria-label={`${game.status === "finished" ? "Voir le bilan de" : "Reprendre"} ${game.titre}, PIN ${game.pin}`}>
+          {opening === game.id ? "Ouverture…" : game.status === "finished" ? "Voir le bilan" : "Reprendre"}
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
+          onClick={() => setHidden(game.id, !hiddenIds.has(game.id))}
+          title="La visibilité de cette partie change seulement dans la liste de cet appareil."
+          aria-label={`${hiddenIds.has(game.id) ? "Réafficher" : "Masquer"} ${game.titre}, PIN ${game.pin}`}>
+          {hiddenIds.has(game.id) ? "Réafficher" : "Masquer"}
+        </button>
+      </div>
     </div>)}
   </section>;
 }
