@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "./supabase";
 import { LiveHost, LiveJoin, Roster, LiveChampionship } from "./Live";
+import { Rope } from "./TugArena";
+import { tugMax, tugMoment, tugOutcome } from "./tugLogic";
 import { studentJoinUrl } from "./liveUrl";
 import { QuestionView } from "./QuizParts";
 import { QuestionEditor, ImportPanel, LibraryLogin } from "./QuizEditor";
@@ -1052,7 +1054,7 @@ function TugOfWar({onAddXP}){
   const [qIdx,setQIdx]=useState(0);
   const [scoreA,setScoreA]=useState(0);
   const [scoreB,setScoreB]=useState(0);
-  const [ropePos,setRopePos]=useState(50);
+  const [history,setHistory]=useState([]);   // une entrée par question jouée : anime l'arène (tir, super-tir…)
   const [ansA,setAnsA]=useState("");
   const [ansB,setAnsB]=useState("");
   const [result,setResult]=useState(null);
@@ -1067,7 +1069,7 @@ function TugOfWar({onAddXP}){
   const start=()=>{
     const valid=questions.filter(q=>q.q.trim()&&q.a.trim());
     if(!valid.length){alert("Ajoutez au moins une question !");return;}
-    setQuestions(valid);setQIdx(0);setScoreA(0);setScoreB(0);setRopePos(50);setAnsA("");setAnsB("");setResult(null);setPhase("play");
+    setQuestions(valid);setQIdx(0);setScoreA(0);setScoreB(0);setHistory([]);setAnsA("");setAnsB("");setResult(null);setPhase("play");
   };
 
   const check=(team)=>{
@@ -1077,23 +1079,31 @@ function TugOfWar({onAddXP}){
     const ok=ans===correct||ans.includes(correct)||correct.includes(ans);
     if(ok){
       onAddXP(XP_GAINS.tug_correct,"Tir à la corde — bonne réponse");
-      if(team==="a"){setScoreA(sc=>sc+1);setRopePos(p=>Math.max(10,p-15));setResult({winner:teamA,answer:q.a});}
-      else{setScoreB(sc=>sc+1);setRopePos(p=>Math.min(90,p+15));setResult({winner:teamB,answer:q.a});}
+      if(team==="a"){setScoreA(sc=>sc+1);setResult({winner:teamA,answer:q.a});}
+      else{setScoreB(sc=>sc+1);setResult({winner:teamB,answer:q.a});}
     }else{setResult({winner:null,answer:q.a});}
+    const okA=ok&&team==="a"?1:0, okB=ok&&team==="b"?1:0;
+    setHistory(h=>[...h,{q:qIdx,okA,okB,a:okA,b:okB,delta:okA-okB}]);
   };
 
   const nextQ=()=>{
     const next=qIdx+1;
-    if(next>=questions.length){setPhase("end");return;}
+    if(next>=questions.length){
+      if(scoreA!==scoreB)onAddXP(XP_GAINS.tug_win,"🏆 Tir à la corde — victoire !");   // une seule fois, au passage en fin de match
+      setPhase("end");return;
+    }
     setQIdx(next);setAnsA("");setAnsB("");setResult(null);
   };
 
   if(liveQuiz){return <LiveHost quiz={liveQuiz} initialMode="tug" onExit={()=>setLiveQuiz(null)}/>;}
+  const arenaMax=tugMax(questions.length);   // écart qui envoie l'équipe perdante dans la boue
 
   if(phase==="end"){
-    const winner=scoreA===scoreB?null:scoreA>scoreB?teamA:teamB;
-    if(winner)onAddXP(XP_GAINS.tug_win,"🏆 Tir à la corde — victoire !");
-    return <div className="result">
+    return <div>
+      <Rope big pos={Math.max(-arenaMax,Math.min(arenaMax,scoreA-scoreB))} max={arenaMax} moment={tugMoment(history)}
+        scores={{A:scoreA,B:scoreB}} names={{A:teamA,B:teamB}} info="Fin du match"
+        outcome={tugOutcome({finished:true,won:false,leader:scoreA===scoreB?null:scoreA>scoreB?"A":"B"})}/>
+      <div className="result">
       <div className="result-emoji" aria-hidden="true">🎉</div>
       <h1 className="page-title">Fin du match !</h1>
       <div className="result-winner">{scoreA===scoreB?"🤝 Égalité !":scoreA>scoreB?`🏆 ${teamA}`:`🏆 ${teamB}`}</div>
@@ -1104,25 +1114,15 @@ function TugOfWar({onAddXP}){
         <div><div className="result-score num" style={{color:"#c81e3a"}}>{scoreB}</div><div className="hint">{teamB}</div></div>
       </div>
       <Btn onClick={()=>{setPhase("setup");setQuestions(blankTow());}}>← Rejouer</Btn>
+      </div>
     </div>;
   }
 
   if(phase==="play"){
     const q=questions[qIdx];
     return <div>
-      <div className="card tow-board">
-        <div className="tow-scores">
-          <div className="tow-team"><div className="tow-team-name" style={{color:ink("#0e7490")}}>{teamA}</div><div className="tow-score" style={{color:"#0e7490"}}>{scoreA}</div></div>
-          <div className="overline">VS</div>
-          <div className="tow-team"><div className="tow-team-name" style={{color:ink("#c81e3a")}}>{teamB}</div><div className="tow-score" style={{color:"#c81e3a"}}>{scoreB}</div></div>
-        </div>
-        <div className="tow-rope" aria-hidden="true">
-          <div className="tow-rope-line"/>
-          <div className="tow-center"/>
-          <div className="tow-knot" style={{left:`${ropePos}%`}}/>
-        </div>
-        <div className="tow-ends" aria-hidden="true"><span>🏋️</span><span style={{transform:"scaleX(-1)",display:"inline-block"}}>🏋️</span></div>
-      </div>
+      <Rope big pos={Math.max(-arenaMax,Math.min(arenaMax,scoreA-scoreB))} max={arenaMax} moment={tugMoment(history)}
+        scores={{A:scoreA,B:scoreB}} names={{A:teamA,B:teamB}} info={`Question ${qIdx+1}/${questions.length}`}/>
       <div className="card kh-question" style={{marginBottom:"1rem"}}>
         <h1 className="kh-q">{q.q}</h1>
         <div className="page-sub num" style={{marginTop:"0.4rem"}}>Question {qIdx+1}/{questions.length} · Mode sur un seul écran, sans XP enregistré</div>
