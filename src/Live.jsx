@@ -52,46 +52,22 @@ function JoinLink({ url, compact }) {
 }
 
 const GAME_LABEL = { lobby: "Salle d’attente", question: "En cours", reveal: "Correction", finished: "Terminée" };
-const HIDDEN_GAMES_KEY = "prolycee_live_hidden_games";
-
-function hiddenGameIds() {
-  try {
-    const ids = JSON.parse(localStorage.getItem(HIDDEN_GAMES_KEY) || "[]");
-    return new Set(Array.isArray(ids) ? ids : []);
-  } catch {
-    return new Set();
-  }
-}
-
-
 export function LiveSessions({ quizzes, tugOnly = false, onResume }) {
+  const [secret] = useSecret();
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(null);
+  const [closing, setClosing] = useState(null);
   const [error, setError] = useState("");
-  const [hiddenIds, setHiddenIds] = useState(hiddenGameIds);
-  const [showHidden, setShowHidden] = useState(false);
-  const hiddenCount = games.filter((game) => hiddenIds.has(game.id)).length;
-  const visibleGames = games.filter((game) => showHidden || !hiddenIds.has(game.id));
-
-  const setHidden = (id, hide) => {
-    const updated = hiddenGameIds();
-    if (hide) updated.add(id);
-    else updated.delete(id);
-    try {
-      localStorage.setItem(HIDDEN_GAMES_KEY, JSON.stringify([...updated]));
-      setHiddenIds(updated);
-      setError("");
-    } catch {
-      setError("Impossible d’enregistrer ce changement sur cet appareil.");
-    }
-  };
+  const activeGames = games.filter((game) => game.status !== "finished");
+  const recentResults = games.filter((game) => game.status === "finished" && game.q_index >= 0);
+  const busy = loading || !!opening || !!closing;
 
   const load = useCallback(async (signal) => {
     setLoading(true);
     setError("");
     const since = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
-    let query = supabase.from("live_games").select("id,pin,titre,mode,classe,status,paused")
+    let query = supabase.from("live_games").select("id,pin,titre,mode,classe,status,paused,q_index")
       .or(`status.neq.finished,created_at.gte.${since}`).order("created_at", { ascending: false });
     if (tugOnly) query = query.eq("mode", "tug");
     if (signal) query = query.abortSignal(signal);
@@ -122,41 +98,66 @@ export function LiveSessions({ quizzes, tugOnly = false, onResume }) {
     onResume(quiz, data);
   };
 
+  const closeLobby = async (game) => {
+    if (!window.confirm(`Fermer la salle avec le PIN ${game.pin} ? Les élèves ne pourront plus la rejoindre.`)) return;
+    setClosing(game.id);
+    setError("");
+    try {
+      const current = await supabase.from("live_games").select("status").eq("id", game.id).single();
+      if (current.error) throw current.error;
+      if (current.data.status === "finished") {
+        await load();
+        return;
+      }
+      if (current.data.status !== "lobby") {
+        await load();
+        setError("La partie a démarré. Reprends-la pour l’arrêter.");
+        return;
+      }
+      const { error: failure } = await supabase.rpc("host_finish", { p_secret: secret, p_game: game.id });
+      if (failure) throw failure;
+      setGames((previous) => previous.filter((item) => item.id !== game.id));
+    } catch (failure) {
+      setError(errText(failure));
+    } finally {
+      setClosing(null);
+    }
+  };
+
+  const gameRow = (game) => <div key={game.id} className="quiz-row">
+    <div className="quiz-row-text">
+      <strong>{game.titre}</strong>
+      <div className="quiz-row-meta">
+        <span>{game.paused && game.status !== "finished" ? "En pause" : GAME_LABEL[game.status]}</span>
+        <span>{CLASSES[game.classe] || "Toutes les classes"}</span>
+        <span>PIN {game.pin}</span>
+      </div>
+    </div>
+    <div className="btn-row">
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+        onClick={() => open(game.id)} aria-label={`${game.status === "finished" ? "Voir le bilan de" : "Reprendre"} ${game.titre}, PIN ${game.pin}`}>
+        {opening === game.id ? "Ouverture…" : game.status === "finished" ? "Voir le bilan" : "Reprendre"}
+      </button>
+      {game.status === "lobby" && <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+        onClick={() => closeLobby(game)} aria-label={`Fermer la salle avec le PIN ${game.pin}`}>
+        {closing === game.id ? "Fermeture…" : "Fermer la salle"}
+      </button>}
+    </div>
+  </div>;
+
   return <section className="card" style={{ marginBottom: "1.2rem" }}>
     <div className="btn-row">
       <h2 className="section-title" style={{ margin: 0 }}>Parties en direct</h2>
-      <button type="button" className="btn btn-secondary btn-sm" disabled={loading || !!opening} onClick={() => load()}>Actualiser</button>
-      {hiddenCount > 0 && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={showHidden}
-        onClick={() => setShowHidden((value) => !value)}>
-        {showHidden ? "Cacher les parties masquées" : `Afficher les parties masquées (${hiddenCount})`}
-      </button>}
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => load()}>Actualiser</button>
     </div>
     {loading && <p className="hint" role="status">Recherche des parties…</p>}
     {error && <p className="alert" role="alert">{error}</p>}
-    {!loading && !error && visibleGames.length === 0 && <p className="hint">Aucune partie visible.</p>}
-    {visibleGames.map((game) => <div key={game.id} className="quiz-row">
-      <div className="quiz-row-text">
-        <strong>{game.titre}</strong>
-        <div className="quiz-row-meta">
-          <span>{game.paused && game.status !== "finished" ? "En pause" : GAME_LABEL[game.status]}</span>
-          <span>{CLASSES[game.classe] || "Toutes les classes"}</span>
-          <span>PIN {game.pin}</span>
-          {hiddenIds.has(game.id) && <span>Masquée sur cet appareil</span>}
-        </div>
-      </div>
-      <div className="btn-row">
-        <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
-          onClick={() => open(game.id)} aria-label={`${game.status === "finished" ? "Voir le bilan de" : "Reprendre"} ${game.titre}, PIN ${game.pin}`}>
-          {opening === game.id ? "Ouverture…" : game.status === "finished" ? "Voir le bilan" : "Reprendre"}
-        </button>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
-          onClick={() => setHidden(game.id, !hiddenIds.has(game.id))}
-          title="La visibilité de cette partie change seulement dans la liste de cet appareil."
-          aria-label={`${hiddenIds.has(game.id) ? "Réafficher" : "Masquer"} ${game.titre}, PIN ${game.pin}`}>
-          {hiddenIds.has(game.id) ? "Réafficher" : "Masquer"}
-        </button>
-      </div>
-    </div>)}
+    {!loading && !error && !activeGames.length && <p className="hint">Aucune partie active.</p>}
+    {activeGames.map(gameRow)}
+    {recentResults.length > 0 && <details>
+      <summary>Bilans récents ({recentResults.length})</summary>
+      {recentResults.map(gameRow)}
+    </details>}
   </section>;
 }
 
@@ -181,6 +182,8 @@ export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz })
   const [qr, setQr] = useState("");
   const revealing = useRef(false);
   const revealRef = useRef(null);
+  const revealRequest = useRef(null);
+  const finishing = useRef(false);
 
   const gid = game?.id;
   const status = game?.status;
@@ -205,9 +208,11 @@ export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz })
       supabase.from("live_players").select("id,nom,roster_id,team").eq("game_id", gid).order("created_at"),
       supabase.from("live_answers").select("player_id,q_index,choice,correct,points,x,y,value,created_at").eq("game_id", gid),
       supabase.from("live_totals").select("*").eq("game_id", gid).order("total", { ascending: false }),
-      isAuto ? supabase.from("live_games").select("*").eq("id", gid).single() : Promise.resolve({}),
+      supabase.from("live_games").select("*").eq("id", gid).single(),
     ]);
-    if (gm.data) setGame((g) => (g && JSON.stringify(g) === JSON.stringify(gm.data) ? g : gm.data));   // progression pilotée par le serveur
+    if (gm.data && (isAuto || gm.data.status === "finished")) {
+      setGame((g) => g?.status === "finished" || JSON.stringify(g) === JSON.stringify(gm.data) ? g : gm.data);
+    }
     if (p.data) setPlayers(p.data);
     if (a.data) setAnswers(a.data);
     if (t.data) setTotals(t.data);
@@ -293,29 +298,46 @@ export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz })
   };
 
   const reveal = async () => {
-    if (revealing.current || !q) return;
+    if (revealing.current || finishing.current || !q) return;
     revealing.current = true;
+    const request = rpc("host_reveal", { p_secret: secret, p_game: gid, p_answer: answerSpec(q), p_time: q.time || 30 });
+    revealRequest.current = request;
     try {
-      await rpc("host_reveal", { p_secret: secret, p_game: gid, p_answer: answerSpec(q), p_time: q.time || 30 });
-      setGame((g) => ({ ...g, status: "reveal", correct: q.correct }));
+      await request;
+      setGame((g) => g.status === "finished" ? g : { ...g, status: "reveal", correct: q.correct });
       await refresh();
     } catch (e) { setError(errText(e)); revealing.current = false; }
+    finally { revealRequest.current = null; }
   };
   revealRef.current = reveal;
 
   const finish = async () => {
+    if (finishing.current) return;
+    finishing.current = true;
     setBusy(true);
+    setError("");
     try {
-      // Corriger la dernière question avant de créditer les XP de fin.
-      // En automatique, host_finish relit lui-même la correction actuelle côté serveur.
-      if (status === "question" && !isAuto && game?.mode !== "tug" && q) {
-        await rpc("host_reveal", { p_secret: secret, p_game: gid, p_answer: answerSpec(q), p_time: q.time || 30 });
+      // Attendre la correction déjà lancée avant de figer les scores.
+      const pendingReveal = revealRequest.current;
+      if (pendingReveal) await pendingReveal;
+      if (status === "question" && !isAuto && q && !pendingReveal) {
+        const current = await supabase.from("live_games").select("status,q_index").eq("id", gid).single();
+        if (current.error) throw current.error;
+        if (current.data.status === "question") {
+          if (current.data.q_index !== qIdx) throw new Error("La question a changé sur un autre écran. Reprends la partie depuis la liste.");
+          await rpc("host_reveal", { p_secret: secret, p_game: gid, p_answer: answerSpec(q), p_time: q.time || 30 });
+        }
       }
       await rpc("host_finish", { p_secret: secret, p_game: gid });
       setGame((g) => ({ ...g, status: "finished" }));
       await refresh();
     } catch (e) { setError(errText(e)); }
-    setBusy(false);
+    finally { finishing.current = false; setBusy(false); }
+  };
+
+  const stop = async () => {
+    const action = status === "lobby" ? "Fermer cette salle" : "Arrêter cette partie";
+    if (window.confirm(`${action} ? Les élèves ne pourront plus la rejoindre.`)) await finish();
   };
 
   // L’heure de départ permet de retrouver le temps restant après une navigation.
@@ -368,10 +390,13 @@ export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz })
   }, [status, players.length, answersQ.length, isAuto]);
 
   const toggleFs = () => { const el = document.getElementById("nb-monitor"); if (document.fullscreenElement) document.exitFullscreen(); else el?.requestFullscreen?.(); };
+  const stopButton = (className) => <button type="button" className={className} disabled={busy} onClick={stop}>
+    {status === "lobby" ? "Fermer la salle" : "Arrêter la partie"}
+  </button>;
   const tugTop = game?.mode === "tug" ? <>
     <div className="nb-topbar">
       <div className="nb-join"><span>REJOINS&nbsp;:</span><b className="num">{game.pin}</b>{qr && <img src={qr} alt="QR code pour rejoindre" width="56" height="56" />}</div>
-      <div className="nb-actions"><JoinLink url={joinUrl} compact />{auto && (status === "question" || status === "reveal") && <button type="button" className="nb-btn" onClick={() => setPaused(!paused)}>{paused ? "▶ Reprendre" : "⏸ Pause"}</button>}<button type="button" className="nb-btn" onClick={toggleFs}>⛶ Plein écran</button></div>
+      <div className="nb-actions"><JoinLink url={joinUrl} compact />{stopButton("nb-btn")}{auto && (status === "question" || status === "reveal") && <button type="button" className="nb-btn" onClick={() => setPaused(!paused)}>{paused ? "▶ Reprendre" : "⏸ Pause"}</button>}<button type="button" className="nb-btn" onClick={toggleFs}>⛶ Plein écran</button></div>
     </div>
     <Rope big pos={tug.pos} max={tug.max} moment={tug.moment} scores={tug.tot}
       outcome={tugOutcome({ finished: false, won: tug.won, leader: tug.leader })}
@@ -383,6 +408,7 @@ export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz })
     <header className="page-head" data-size="sm">
       <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>✕ Quitter</button>
       <div className="page-head-text"><h1 className="page-title">{title}</h1></div>
+      {game && status !== "finished" && stopButton("btn btn-secondary btn-sm")}
       {game && <span className="badge live-mode-badge">{MODES[game.mode].icon} {MODES[game.mode].label}{game.auto ? " · ⏩ auto" : ""}</span>}
     </header>
   );
