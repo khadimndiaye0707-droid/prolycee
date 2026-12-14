@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { supabase } from "./supabase";
-import { LiveHost, LiveJoin, Roster, LiveChampionship } from "./Live";
+import { LiveHost, LiveJoin, LiveSessions, Roster, LiveChampionship } from "./Live";
 import { Rope } from "./TugArena";
 import { tugMax, tugMoment, tugOutcome } from "./tugLogic";
 import { studentJoinUrl } from "./liveUrl";
@@ -828,7 +828,12 @@ function Kahoot({onAddXP}){
   };
 
   if(liveQuiz){
-    return <LiveHost quiz={liveQuiz} onExit={()=>setLiveQuiz(null)}/>;
+    const saveLiveQuiz=async(quiz)=>{
+      const saved=await lib.save(quiz);
+      setQuizzes(items=>items.filter(item=>item.id!==quiz.id));
+      setLiveQuiz(current=>current?.quiz.id===quiz.id?{...current,quiz:saved}:current);
+    };
+    return <LiveHost quiz={liveQuiz.quiz} initialGame={liveQuiz.game} onSaveQuiz={saveLiveQuiz} onExit={()=>setLiveQuiz(null)}/>;
   }
 
   if(mode==="play"&&playing){
@@ -1021,6 +1026,7 @@ function Kahoot({onAddXP}){
 
   return <div>
     <PageHeader icon="🎮" title="QCM" subtitle="Créez et lancez des quiz interactifs"/>
+    <LiveSessions quizzes={lib.items || []} onResume={(quiz,game)=>setLiveQuiz({quiz,game})}/>
     <Callout>⭐ +{XP_GAINS.kahoot_correct} XP par bonne réponse · +{XP_GAINS.kahoot_win} XP à la fin · Bonus combo !</Callout>
     <div className="grid-auto" style={{"--min":"200px",marginBottom:"2rem"}}>
       {[["✏️","Manuel","Questions, plans, 3D","manual","#8c2f39"],["📥","Import ChatGPT","Colle le JSON de tes QCM","import","#0e7490"],["🤖","IA","L'IA génère les questions","ia","#6d28d9"],["📄","Depuis cours","Collez votre cours","pdf","#15803d"]].map(([icon,title,sub,m,col])=>(
@@ -1034,7 +1040,7 @@ function Kahoot({onAddXP}){
     {!lib.ready&&<LibraryLogin lib={lib}/>}
     <SectionTitle action={<Btn onClick={()=>{setEditingId(null);setManualQs([emptyQuestion()]);setQuizTitle("");setQuizTheme("");setSaveMsg("");setMode("manual");}} sm>+ Nouveau</Btn>}>📋 Quiz sauvegardés</SectionTitle>
     <QuizList lib={lib} extras={quizzes.filter(x=>!(lib.items||[]).some(y=>y.id===x.id))} emptyHint="Aucun quiz enregistré pour l'instant." actions={q=>(<>
-      <Btn onClick={()=>setLiveQuiz(q)} sm color="#a16207">📡 En direct</Btn>
+      <Btn onClick={()=>setLiveQuiz({quiz:q})} sm color="#a16207">📡 En direct</Btn>
       <Btn onClick={()=>startQuiz(q)} sm variant="secondary">▶ Individuel</Btn>
       <Btn onClick={()=>{setQuizTitle(q.title);setQuizFiliere(q.filiere||"terminale");setQuizTheme(q.theme||"");setManualQs(q.questions.map(x=>({...emptyQuestion(x.type||"qcm"),...x})));setEditingId(q.saved?q.id:null);setSaveMsg("");setMode("manual");}} sm variant="secondary" aria-label={`Modifier ${q.title}`}>✏️</Btn>
       {q.saved&&<Btn onClick={()=>{if(window.confirm(`Supprimer définitivement « ${q.title} » ? (préfère Archiver pour pouvoir restaurer)`))lib.remove(q.id);}} sm variant="secondary" aria-label={`Supprimer ${q.title}`}>🗑</Btn>}
@@ -1095,7 +1101,7 @@ function TugOfWar({onAddXP}){
     setQIdx(next);setAnsA("");setAnsB("");setResult(null);
   };
 
-  if(liveQuiz){return <LiveHost quiz={liveQuiz} initialMode="tug" onExit={()=>setLiveQuiz(null)}/>;}
+  if(liveQuiz){return <LiveHost quiz={liveQuiz.quiz} initialGame={liveQuiz.game} initialMode="tug" onExit={()=>setLiveQuiz(null)}/>;}
   const arenaMax=tugMax(questions.length);   // écart qui envoie l'équipe perdante dans la boue
 
   if(phase==="end"){
@@ -1147,11 +1153,12 @@ function TugOfWar({onAddXP}){
 
   return <div>
     <PageHeader icon="🎯" title="Tir à la corde" subtitle="Deux modes : sur les appareils des élèves, ou sur un seul écran"/>
+    <LiveSessions quizzes={lib.items || []} tugOnly onResume={(quiz,game)=>setLiveQuiz({quiz,game})}/>
     <div className="card" style={{marginBottom:"1.2rem",border:"3px solid #111",boxShadow:"6px 6px 0 #111",background:"#fde68a"}}>
       <h2 className="section-title" style={{marginTop:0}}>📡 Sur les appareils des élèves (ordinateur ou téléphone : PIN, lien ou QR code)</h2>
       <p className="hint">Choisis un quiz de ta bibliothèque : PIN + QR code, tu formes les équipes, et l'écran moniteur se projette au tableau.</p>
       {!lib.ready&&<LibraryLogin lib={lib}/>}
-      <QuizList lib={lib} extras={[]} emptyHint="Aucun quiz enregistré pour l'instant (page QCM → « + Nouveau »)." actions={q=>(<Btn sm onClick={()=>setLiveQuiz(q)}>🪢 Lancer</Btn>)}/>
+      <QuizList lib={lib} extras={[]} emptyHint="Aucun quiz enregistré pour l'instant (page QCM → « + Nouveau »)." actions={q=>(<Btn sm onClick={()=>setLiveQuiz({quiz:q})}>🪢 Lancer</Btn>)}/>
     </div>
     <Callout>Sur un seul écran : les scores restent dans cette séance, sans XP ajouté aux comptes élèves.</Callout>
     <div className="grid-2 stack-xs" style={{marginBottom:"1.2rem"}}>
