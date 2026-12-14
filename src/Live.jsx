@@ -10,6 +10,7 @@ import { QuestionView, Media } from "./QuizParts";
 import { answerSpec, publicQuestion } from "./quizLogic";
 import { useSecret } from "./hooks";
 import { studentJoinUrl, copyText, pinFromSearch } from "./liveUrl";
+import { quizForGame, secondsRemaining } from "./liveResume";
 
 const COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f39c12"];
 const LETTRES = ["A", "B", "C", "D"];
@@ -50,20 +51,90 @@ function JoinLink({ url, compact }) {
   </div>;
 }
 
+const GAME_LABEL = { lobby: "Salle d’attente", question: "En cours", reveal: "Correction", finished: "Terminée" };
+
+export function LiveSessions({ quizzes, tugOnly = false, onResume }) {
+  const [games, setGames] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [opening, setOpening] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (signal) => {
+    setLoading(true);
+    setError("");
+    const since = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
+    let query = supabase.from("live_games").select("id,pin,titre,mode,classe,status,paused")
+      .or(`status.neq.finished,created_at.gte.${since}`).order("created_at", { ascending: false });
+    if (tugOnly) query = query.eq("mode", "tug");
+    if (signal) query = query.abortSignal(signal);
+    const { data, error: failure } = await query;
+    if (signal?.aborted) return;
+    if (failure) setError("Impossible de charger les parties. Réessaie.");
+    else setGames(data || []);
+    setLoading(false);
+  }, [tugOnly]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => load(controller.signal), 0);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [load]);
+
+  const open = async (id) => {
+    setOpening(id);
+    setError("");
+    const { data, error: failure } = await supabase.from("live_games").select("*").eq("id", id).single();
+    setOpening(null);
+    if (failure) { setError("Impossible d’ouvrir cette partie. Réessaie."); return; }
+    const quiz = quizForGame(data, quizzes);
+    if (!quiz) {
+      setError("Le QCM d’origine est introuvable ou plusieurs quiz correspondent à cette partie. Vérifie la bibliothèque.");
+      return;
+    }
+    onResume(quiz, data);
+  };
+
+  return <section className="card" style={{ marginBottom: "1.2rem" }}>
+    <div className="btn-row">
+      <h2 className="section-title" style={{ margin: 0 }}>Parties en direct</h2>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={loading || !!opening} onClick={() => load()}>Actualiser</button>
+    </div>
+    {loading && <p className="hint" role="status">Recherche des parties…</p>}
+    {error && <p className="alert" role="alert">{error}</p>}
+    {!loading && !error && games.length === 0 && <p className="hint">Aucune partie à reprendre ni bilan récent.</p>}
+    {games.map((game) => <div key={game.id} className="quiz-row">
+      <div className="quiz-row-text">
+        <strong>{game.titre}</strong>
+        <div className="quiz-row-meta">
+          <span>{game.paused && game.status !== "finished" ? "En pause" : GAME_LABEL[game.status]}</span>
+          <span>{CLASSES[game.classe] || "Toutes les classes"}</span>
+          <span>PIN {game.pin}</span>
+        </div>
+      </div>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={!!opening}
+        onClick={() => open(game.id)} aria-label={`${game.status === "finished" ? "Voir le bilan de" : "Reprendre"} ${game.titre}, PIN ${game.pin}`}>
+        {opening === game.id ? "Ouverture…" : game.status === "finished" ? "Voir le bilan" : "Reprendre"}
+      </button>
+    </div>)}
+  </section>;
+}
+
 // ════════════════════════════════════════════════════════════════
 //  PROF — pilote une partie
 // ════════════════════════════════════════════════════════════════
-export function LiveHost({ quiz, onExit, initialMode }) {
+export function LiveHost({ quiz, onExit, initialMode, initialGame, onSaveQuiz }) {
   const [secret, saveSecret] = useSecret();
   const [mode, setMode] = useState(initialMode || "competition");
   const [classe, setClasse] = useState(quiz.filiere || "terminale");
   const [progression, setProgression] = useState("manual");   // manual | auto
   const [revealSecs, setRevealSecs] = useState(5);
-  const [game, setGame] = useState(null);
+  const [game, setGame] = useState(initialGame ?? null);
   const [players, setPlayers] = useState([]);
   const [answers, setAnswers] = useState([]);
   const [totals, setTotals] = useState([]);
-  const [timer, setTimer] = useState(0);
+  const [timer, setTimer] = useState(() => initialGame?.status === "question" && !initialGame.auto
+    ? secondsRemaining(initialGame.q_started_at, quiz.questions[initialGame.q_index]?.time || 30)
+    : 0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState("");
@@ -74,6 +145,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
   const status = game?.status;
   const qIdx = game?.q_index ?? -1;
   const q = qIdx >= 0 ? quiz.questions[qIdx] : null;
+  const questionCount = game?.total ?? quiz.questions.length;
   const joinUrl = game ? studentJoinUrl(game.pin) : "";   // même adresse pour le QR code, l'affichage et la copie
   const auto = !!game?.auto;
 
@@ -123,6 +195,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
     if (!secret.trim()) { setError("Saisis ton code prof"); return; }
     setBusy(true); setError("");
     try {
+      if (!quiz.saved && onSaveQuiz) await onSaveQuiz(quiz);
       const g = await rpc("host_create_game", {
         p_secret: secret.trim(), p_titre: quiz.title, p_mode: mode,
         p_classe: classe === "all" ? "" : classe, p_total: quiz.questions.length,
@@ -148,7 +221,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
         p_question: publicQuestion(qq),   // sans la bonne réponse
       });
       revealing.current = false;
-      setGame((g) => ({ ...g, status: "question", q_index: i, correct: null }));
+      setGame((g) => ({ ...g, status: "question", q_index: i, correct: null, q_started_at: new Date().toISOString() }));
       setTimer(qq.time || 30);
     } catch (e) { setError(errText(e)); }
     setBusy(false);
@@ -204,17 +277,22 @@ export function LiveHost({ quiz, onExit, initialMode }) {
     setBusy(false);
   };
 
-  // Compte à rebours ; correction automatique à 0
+  // L’heure de départ permet de retrouver le temps restant après une navigation.
+  const questionStartedAt = game?.q_started_at;
+  const questionDuration = q?.time || 30;
   useEffect(() => {
     if (status !== "question" || isAuto) return;
-    const iv = setInterval(() => {
-      setTimer((t) => {
-        if (t <= 1) { clearInterval(iv); setTimeout(() => revealRef.current && revealRef.current(), 0); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(iv);
-  }, [status, qIdx, isAuto]);
+    const update = () => {
+      const remaining = secondsRemaining(questionStartedAt, questionDuration);
+      setTimer(remaining);
+      if (remaining === 0) {
+        clearInterval(interval);
+        revealRef.current?.();
+      }
+    };
+    const interval = setInterval(update, 250);
+    return () => clearInterval(interval);
+  }, [status, qIdx, isAuto, questionStartedAt, questionDuration]);
 
   // Mode auto : le temps affiché vient du serveur (fin de phase, ou temps figé en pause)
   const [nextIn, setNextIn] = useState(0);
@@ -237,7 +315,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
 
   const answersQ = answers.filter((a) => a.q_index === qIdx);
   const unassigned = players.filter((p) => !p.team).length;
-  const tug = tugState(players, answers, tugMax(quiz.questions.length));
+  const tug = tugState(players, answers, tugMax(questionCount));
   const tugReady = players.length > 0 && unassigned === 0 && tug.size.A > 0 && tug.size.B > 0;
 
   // Correction anticipée dès que tout le monde a répondu
@@ -315,6 +393,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
           <input id="live-secret" type="password" className="field" placeholder="Le code défini dans Supabase" value={secret} onChange={(e) => saveSecret(e.target.value)} />
         </div>
         {error && <div className="alert" role="alert">{error}</div>}
+        {!quiz.saved && onSaveQuiz && <p className="hint">Ce quiz sera enregistré dans la bibliothèque pour retrouver la partie.</p>}
         <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={createGame}>{busy ? "⏳ Création…" : "📡 Ouvrir la salle"}</button>
       </div>
     </div>;
@@ -440,7 +519,7 @@ export function LiveHost({ quiz, onExit, initialMode }) {
   }
 
   // ── Fin ──
-  const nbQ = quiz.questions.length;
+  const nbQ = questionCount;
   return <div>
     {/* l'arène reste en pleine largeur (hors de .result, limité à 460 px) : bannière gagnante, trophée et confettis inclus */}
     {game.mode === "tug" && <div id="nb-monitor" className="nb-monitor" style={{ marginBottom: "1.5rem" }}>
